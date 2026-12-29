@@ -203,10 +203,10 @@ assert.equal((await adapter.getProductById(context,String(fixture.products.taxed
 console.log('Actual POS branch-tier brochure/detail parity passed: base 100; branch 110; invalid branch rejected.');
 
 const {handlePlatformRestRequest}=await import('../src/backend/platformRestApi.ts');
-const routed=await handlePlatformRestRequest(new Request('https://internal.invalid/api/platform/products/'+fixture.products.taxed.id+'?branchId='+branchId),{
+const routed=await handlePlatformRestRequest(new Request('https://internal.invalid/api/platform/products/'+fixture.products.taxed.id+'?branchId='+branchId,{headers:{'x-business-account-id':context.businessAccountId,'x-provider-id':context.providerId}}),{
   getProductById:(_request,productId,requestedBranch)=>adapter.getProductById(context,productId,requestedBranch),
 });
 const routedBody=await routed.json();
-assert.equal(routedBody.success,true);
+assert.equal(routedBody.success,true,JSON.stringify(routedBody));
 assert.equal(routedBody.data.pricing[0].listPrice,110);
 assert.equal(routedBody.data.pricing[0].metadata.branchId,branchId);
