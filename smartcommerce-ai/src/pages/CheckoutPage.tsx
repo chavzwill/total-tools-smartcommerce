@@ -154,11 +154,11 @@ export default function CheckoutPage({ guestCart }: { guestCart: GuestCheckoutIt
         <section className="sc-checkout-intro">
           <span>{guest ? "Guest checkout" : "Secure checkout"}</span>
           <h1>Review your order.</h1>
-          <p>{guest ? "No account required. " : ""}This quote comes from current provider data and expires at {expiresLabel}. Prices are never trusted from browser state.</p>
+          <p>{guest ? "No account required. " : ""}This product-price quote comes from current provider data and expires at {expiresLabel}. Branch pricing, stock and fulfillment must be confirmed before the final order.</p>
           <div className="sc-checkout-assurance-grid">
-            <div><ShieldCheck size={20} /><strong>Provider verified</strong><span>Products and pricing rechecked server-side.</span></div>
+            <div><ShieldCheck size={20} /><strong>Provider verified</strong><span>Product prices and applicable tax rechecked server-side.</span></div>
             <div><PackageCheck size={20} /><strong>Short-lived quote</strong><span>Stale prices cannot silently pass checkout.</span></div>
-            <div><UserRound size={20} /><strong>{guest ? "No account required" : "Account synced"}</strong><span>{guest ? "Complete checkout without creating a profile." : "Your cart stays attached to your account."}</span></div>
+            <div><UserRound size={20} /><strong>{guest ? "No account required" : "Account synced"}</strong><span>{guest ? "Review product pricing without creating a profile." : "Your cart stays attached to your account."}</span></div>
           </div>
         </section>
 
@@ -167,9 +167,9 @@ export default function CheckoutPage({ guestCart }: { guestCart: GuestCheckoutIt
           {quote.items.map((item) => <div key={item.productId} className="sc-checkout-line"><span><small>{item.quantity} ×</small> {item.name}</span><strong>{new Intl.NumberFormat("en-JM", { style: "currency", currency: item.currency }).format(item.unitPrice * item.quantity)}</strong></div>)}
           <div className="sc-checkout-divider" />
           <div className="sc-checkout-line"><span>Subtotal</span><strong>{formatMinor(quote.subtotalMinor, quote.currency)}</strong></div>
-          <div className="sc-checkout-line"><span>Tax</span><strong>{formatMinor(quote.taxMinor, quote.currency)}</strong></div>
+          <div className="sc-checkout-line"><span>Additional tax</span><strong>{formatMinor(quote.taxMinor, quote.currency)}</strong></div>
           <div className="sc-checkout-line"><span>Delivery</span><strong>{quote.deliveryMinor ? formatMinor(quote.deliveryMinor, quote.currency) : "Calculated with fulfillment"}</strong></div>
-          <div className="demo-cart-total"><span>Verified total</span><strong>{formatMinor(quote.totalMinor, quote.currency)}</strong></div>
+          <div className="demo-cart-total"><span>Quoted product total</span><strong>{formatMinor(quote.totalMinor, quote.currency)}</strong></div>
 
           <div className="sc-checkout-settlement" aria-label="Checkout method">
             <span className="sc-order-summary__eyebrow">How do you want to settle this order?</span>

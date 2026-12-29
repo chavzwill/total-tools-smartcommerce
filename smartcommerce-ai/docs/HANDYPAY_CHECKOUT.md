@@ -45,3 +45,15 @@ Complete merchant sandbox acceptance tests for hosted redirection, payment decli
 - https://powertranz.com/payment-gateway/hosted-payment-page
 
 The older HandyPay developers landing page shows a different endpoint. This implementation follows the current API reference and linked OpenAPI contract. Provider session-creation idempotency behavior is not sufficiently specified there to safely assume automatic POST retries.
+
+## December 29 checkout quote hardening
+
+Account and guest quotes share the same server-only pricing policy. Total Tools
+POS's percentage tax_rate is normalized to a fraction and applied to the
+POS-rounded line amount. Explicit zero tax is supported; missing/invalid tax,
+nonpositive prices, unsupported currency scales, mismatched identity, and
+preview prices cannot be persisted as provider-revalidated quotes.
+The UI labels the result as a product-price quote, not a reserved or final
+fulfillment total. The existing POS settlement endpoint prices base products;
+branch-tier pricing and fulfillment reservation parity must be verified before
+accepting money. No payment activation or reservation producer was introduced.
