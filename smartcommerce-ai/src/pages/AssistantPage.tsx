@@ -1,7 +1,6 @@
-import { Bot, PackageSearch, Send, Sparkles, Wrench } from "lucide-react";
+import { ClipboardList, PackageSearch, Send, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Container from "../components/shared/Container";
-import mascot from "../assets/brand/mascot-illustrated.jpeg";
 import {
   getAdvisorResponse,
   type AdvisorProductAvailability,
@@ -229,7 +228,7 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
       if (!isCurrent()) return;
       if (!result.success) {
         setStatus("error");
-        setError(result.error.message);
+        setError("Connected guidance is unavailable right now. Your brief is intact; retry when the provider is available or browse the catalogue directly.");
         return;
       }
       const next = [
@@ -287,23 +286,25 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
   }, [initialPrompt, submitPrompt]);
 
   return (
-    <div className="demo-page sc-assistant-next">
+    <div className="demo-page sc-assistant-next sc-project-workspace">
       <section className="sc-assistant-next__hero">
         <Container>
-          <span><Sparkles size={15} /> SmartCommerce AI</span>
-          <h1>Tell us the job. Get a useful next move.</h1>
-          <p>Ask in normal language. Recommendations are limited to products, rentals and actions returned by the connected SmartCommerce provider.</p>
+          <a className="sc-workspace-back" href={routeHref("/")}>Home / Projects</a>
+          <h1>Your project workspace</h1>
+          <p>Refine your brief, explore provider-backed options, and choose what to do next.</p>
         </Container>
       </section>
 
       <Container size="wide" className="sc-assistant-next__layout">
         <aside className="sc-assistant-next__guide">
-          <img src={mascot} alt="Total Tools SmartCommerce assistant" />
-          <div>
-            <span>Try asking</span>
-            <h2>You do not need to know the product name.</h2>
-            <p>Describe the job, the problem, the size, the power requirement, or what you are trying to achieve.</p>
-          </div>
+          <form className="sc-assistant-next__composer" onSubmit={event => { event.preventDefault(); void submitPrompt(prompt); }}>
+            <div className="sc-task-heading"><label htmlFor="smartcommerce-assistant-input">Project brief</label><button type="button" onClick={resetConversation}>New task</button></div>
+            <textarea id="smartcommerce-assistant-input" value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Describe your project, or refine your request." maxLength={2200} rows={5} />
+            <button className="sc-workspace-submit" disabled={status === "loading" || !prompt.trim()}><Send size={18} aria-hidden="true" />{status === "loading" ? "Checking options…" : "Update plan"}</button>
+          </form>
+          <div className="sc-task-context" aria-live="polite"><span>Shopping from <strong>{branch}</strong></span>{lastTask.current && prompt.trim() !== lastTask.current.text && <span>Brief edited. Update your plan to refresh the results.</span>}</div>
+          {history.length > 2 ? <details className="sc-task-history"><summary>Previous context</summary><ol>{history.slice(0, -2).filter((turn) => turn.role === "user").map((turn, index) => <li key={index}>{turn.content}</li>)}</ol></details> : null}
+          <div><h2>Starting points</h2></div>
           <div className="sc-assistant-next__prompts">
             {prompts.map((item) => (
               <button type="button" key={item} onClick={() => {
@@ -318,36 +319,12 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
         </aside>
 
         <section className="sc-assistant-next__workspace">
-          <form
-            className="sc-assistant-next__composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submitPrompt(prompt);
-            }}
-          >
-            <div className="sc-task-heading"><label htmlFor="smartcommerce-assistant-input">What are you trying to do?</label><button type="button" onClick={resetConversation}>New task</button></div>
-            <div>
-              <input
-                id="smartcommerce-assistant-input"
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Eg. I need a generator for a 3 bedroom house"
-                maxLength={2200}
-              />
-              <button disabled={status === "loading" || !prompt.trim()}>
-                <Send size={18} /> {status === "loading" ? "Working…" : "Ask"}
-              </button>
-            </div>
-          </form>
-
-          <div className="sc-task-context" aria-live="polite"><span>Shopping from <strong>{branch}</strong></span>{lastTask.current && <span>Current request: {lastTask.current.text}</span>}</div>
-          {history.length > 2 ? <details className="sc-task-history"><summary>Previous context</summary><ol>{history.slice(0, -2).filter((turn) => turn.role === "user").map((turn, index) => <li key={index}>{turn.content}</li>)}</ol></details> : null}
           <article className={`sc-assistant-next__answer ${status === "error" ? "is-error" : ""}`} aria-live="polite">
-            <header><Bot size={21} /><span>{status === "loading" ? "Checking connected options" : "SmartCommerce recommendation"}</span></header>
+            <header><ClipboardList size={21} aria-hidden="true" /><span>{status === "loading" ? "Checking connected options" : "Project guidance"}</span></header>
             {status === "loading" ? <div className="sc-assistant-next__loading"><span /><span /><span /></div> : null}
-            {status === "error" ? <><h2>SmartCommerce could not complete that request.</h2><p>{error}</p><button type="button" onClick={() => { const task = lastTask.current; if (task) void submitPrompt(task.text, task.context); }}>Try again</button></> : null}
+            {status === "error" ? <><h2>SmartCommerce could not complete that request.</h2><p>{error}</p><button type="button" onClick={() => { const task = lastTask.current; if (task) void submitPrompt(task.text, task.context); }}>Try again</button> <a href={routeHref("/products")}>Browse catalogue</a></> : null}
             {status !== "error" && status !== "loading" ? (
-              response ? <><h2>{response.summary}</h2>{!response.products.length && !response.rentals.length ? <p>No connected product or rental result was returned. Try adding a specification, size, use case, or date.</p> : null}</> : <><h2>Start with the job, not the catalogue.</h2><p>SmartCommerce will return actionable connected options here instead of a generic text-only answer.</p></>
+              response ? <><h2>{response.summary}</h2>{!response.products.length && !response.rentals.length ? <p>No connected product or rental result was returned. Try adding a specification, size, use case, or date.</p> : null}</> : <><h2>Your plan starts here.</h2><p>Describe your job in the brief. We’ll look for supported products, rentals and next steps.</p></>
             ) : null}
           </article>
 

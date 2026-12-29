@@ -9,7 +9,7 @@ async function moduleUrl(path, replacements=[]) {
   return `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
 }
 const branch = await moduleUrl("../src/lib/shoppingBranch.ts");
-const {commerceIntentHref,stageCommercePhoto,takeCommercePhoto} = await import(await moduleUrl("../src/lib/commerceIntent.ts",[['"./shoppingBranch"',JSON.stringify(branch)]]));
+const {commerceIntentHref,stageCommercePhoto,takeCommercePhoto,normalizeProjectBrief,emptyProjectBrief,composeProjectPrompt} = await import(await moduleUrl("../src/lib/commerceIntent.ts",[['"./shoppingBranch"',JSON.stringify(branch)]]));
 const {createLatestTask}=await import(await moduleUrl("../src/lib/latestTask.ts"));
 for(const text of ["repair kit", "rental pressure washer", "photo sensor", "replacement part", "rent vs buy a generator", "1/2\" fitting & valve", "I need water for my home"]) {
   const search=new URL(commerceIntentHref("catalogue",text,"Drax Hall"),"https://example.invalid");
@@ -33,3 +33,17 @@ assert.equal(a(),false); assert.equal(b(),true);
 latest.invalidate(); assert.equal(b(),false);
 const c=latest.begin(); assert.equal(c(),true);
 console.log("Intent routing, single-use photo handoff, and stale-response generation tests passed.");
+
+assert.equal(composeProjectPrompt({...emptyProjectBrief,task:"Repair my pump"}),"Repair my pump");
+const brief = normalizeProjectBrief({task:"Install outdoor lighting",goal:"Buy",timing:"This week",budget:"25000",dimensions:"10 m"});
+assert.deepEqual(brief,{task:"Install outdoor lighting",goal:"Buy",timing:"This week",budget:"25000",dimensions:"10 m"});
+const projectPrompt=composeProjectPrompt(brief);
+assert.ok(projectPrompt.includes("Install outdoor lighting"));
+assert.ok(projectPrompt.includes("Preferred path: Buy"));
+assert.ok(projectPrompt.includes("Customer timing: This week"));
+assert.ok(projectPrompt.includes("Customer budget: JMD 25000"));
+assert.ok(projectPrompt.includes("Customer-provided details: 10 m"));
+assert.equal(normalizeProjectBrief({task:"  "}),undefined);
+assert.equal(normalizeProjectBrief({task:"x",goal:"invalid",timing:"invalid",budget:123}).goal,"Explore options");
+assert.equal(normalizeProjectBrief({task:"x".repeat(2000)}).task.length,1200);
+console.log("Project brief normalization and explicit preference-preservation passed.");

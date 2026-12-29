@@ -27,3 +27,10 @@ Stable purpose-led homepage, exact catalogue/guided routes, single-use photo han
 - Responsive visual/interaction and accessibility acceptance; field performance measurement.
 - Verified live POS, payments, inventory reservation and fulfillment (not enabled by this design change).
 - Project-level task lists with auditable estimates, stock substitution and authorized checkout; account-scoped opt-in continuity, multimodal inputs with real capability checks, business approval and mobile parity.
+
+## Visual and interaction direction (2026-12-29)
+A premium, human-scale hardware retailer rather than a sci-fi dashboard. Real Caribbean project photography, deliberate white space, warm forest green, Total Tools yellow, large editorial typography and a clear hierarchy of project actions. The homepage removes rotating promos and redundant search surfaces; product search remains directly available with an explicit mode. A compact workspace shell keeps the editable brief and provider-backed results visible. Users can enter timing, preferred path, budget (JMD), and measurements, then explicitly save/resume/remove the brief on their own device. Provider errors preserve the brief and offer retry/direct browse; guided help no longer floats over account/cart.
+
+The direction extrapolates observable industry developments, not guarantees: Home Depot AI project guidance and shopping context, Lowe's Mylow advice, on-device inference on capable browsers, and interoperable commerce protocols. Future releases should add purchase/rent/repair comparisons with verified landed cost and availability, calibrated photo/measurement support, editable material schedules, account-scoped cross-device continuity and explicitly authorized workflow handoffs. Avoid invented product facts, hidden automation, slow immersive gimmicks, and invasive personalization.
+
+A standalone visual review uses only the production-built frontend in disconnected preview mode; sample catalogue/rental data is not authoritative, no POS or payment connection is present, and no real information should be submitted. The actual integration remains in the original repository.

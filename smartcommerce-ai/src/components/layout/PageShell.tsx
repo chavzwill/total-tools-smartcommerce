@@ -25,15 +25,18 @@ import RentalDueAlert from "../rentals/RentalDueAlert";
 
 type PageShellProps = {
   children: ReactNode;
+  home?: boolean;
+  workspace?: boolean;
 };
 
-export default function PageShell({ children }: PageShellProps) {
+export default function PageShell({ children, home = false, workspace = false }: PageShellProps) {
+  const compact = home || workspace;
   return (
-    <div className="tt-app-shell">
+    <div className={`tt-app-shell sc2040-shell${home ? " sc2040-home-shell" : ""}`}>
       <a className="tt-skip-link" href="#main-content">Skip to main content</a>
-      <UtilityBar />
-      <Header />
-      <PromoTicker />
+      {!compact && <UtilityBar />}
+      <Header home={compact} />
+      {!compact && <PromoTicker />}
       <RentalDueAlert />
       <main id="main-content" tabIndex={-1}>{children}</main>
       <Footer />

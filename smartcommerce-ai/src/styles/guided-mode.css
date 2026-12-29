@@ -1,6 +1,6 @@
 .tt-guided-launcher {
   position: fixed;
-  top: 16px;
+  bottom: 18px;
   right: 18px;
   z-index: 1200;
   display: inline-flex;
@@ -46,7 +46,7 @@
 
 .tt-guided-panel {
   position: fixed;
-  top: 74px;
+  bottom: 74px;
   right: 20px;
   z-index: 1252;
   width: min(430px, calc(100vw - 32px));

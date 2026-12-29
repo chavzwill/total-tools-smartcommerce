@@ -201,5 +201,5 @@ export default function App() {
   else if (path === "/repair-confirmation") page = <ConfirmationPage type="repair" reference={route.query.get("ref") || undefined} status={route.query.get("status") || undefined} />;
   else if (path === "/commercial-confirmation") page = <ConfirmationPage type="commercial" reference={route.query.get("ref") || undefined} status={route.query.get("status") || undefined} />;
 
-  return <PageShell><Suspense fallback={<RouteFallback />}>{page}</Suspense></PageShell>;
+  return <PageShell home={path === "/"} workspace={path === "/assistant"}><Suspense fallback={<RouteFallback />}>{page}</Suspense></PageShell>;
 }

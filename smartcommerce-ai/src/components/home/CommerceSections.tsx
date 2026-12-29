@@ -1,5 +1,4 @@
-import { CheckCircle2, Wrench } from "lucide-react";
-import mascot from "../../assets/brand/mascot-illustrated.jpeg";
+import { CheckCircle2 } from "lucide-react";
 import repairImage from "../../assets/services/repairs-service.jpg";
 import { getProducts } from "../../data/products";
 import { getCommerceDataMode } from "../../data/providerMode";
@@ -18,13 +17,6 @@ type Props = {
   onCompare: (id: string) => void;
   onAdd: (id: string) => void;
 };
-
-const aiExamples = [
-  ["I need a generator for my house", "/assistant?prompt=I%20need%20a%20generator%20for%20my%20house"],
-  ["Compare drills", "/search?q=drill"],
-  ["Rent equipment", "/rentals"],
-  ["Find from a photo", "/product-match"],
-] as const;
 
 export default function CommerceSections(props: Props) {
   const products = getProducts();
@@ -66,12 +58,6 @@ export default function CommerceSections(props: Props) {
       </Container>
     </section>
 
-    <section className="home-ai-showcase">
-      <Container size="wide">
-        <div className="home-ai-copy"><span>SmartCommerce AI</span><h2>Tell Us the Job.</h2><p>Describe the work and SmartCommerce can route you toward products, rentals, repairs, or commercial support using connected provider data where configured.</p><div>{aiExamples.map(([label, route]) => <a href={routeHref(route)} key={label}>{label}</a>)}</div></div>
-        <img src={mascot} alt="Total Tools SmartCommerce guide" loading="lazy" decoding="async" />
-        <div className="home-ai-capabilities"><Wrench size={26} /><strong>One intelligent starting point</strong><p>Search, job-based guidance, comparison, photo matching, and service routing without inventing provider facts.</p><a href={routeHref("/assistant")}>Ask SmartCommerce</a></div>
-      </Container>
-    </section>
+
   </>;
 }

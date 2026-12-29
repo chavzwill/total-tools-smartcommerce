@@ -82,7 +82,7 @@ function initialGuestCartCount() {
   }
 }
 
-export default function Header() {
+export default function Header({ home = false }: { home?: boolean }) {
   const [search, setSearch] = useState("");
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [launcherQuery, setLauncherQuery] = useState("");
@@ -249,6 +249,7 @@ export default function Header() {
         </nav>
 
         <div className="v2-header__actions" aria-label="Customer actions">
+          {home && <button ref={launcherTriggerRef} className="v2-quick-find sc2040-explore" type="button" onClick={() => setLauncherOpen(true)} title="Explore" aria-label="Explore SmartCommerce" aria-expanded={launcherOpen} aria-haspopup="dialog" aria-controls="v2-explore-dialog"><Compass size={18} aria-hidden="true" /><span>Explore</span></button>}
           <button type="button" onClick={() => go("/account")} title={customer ? "Open account" : "Sign in or create account"} aria-label={customer ? `Open ${accountLabel}'s account` : "Open account, sign in or create an account"} className={path === "/account" ? "v2-account-action is-active" : "v2-account-action"}>
             <UserRound size={19} aria-hidden="true" /><span>{accountLabel}</span>
           </button>
@@ -258,7 +259,7 @@ export default function Header() {
         </div>
       </Container>
 
-      <Container size="wide" className="v2-header__command-row">
+      {!home && <Container size="wide" className="v2-header__command-row">
         <form className="v2-global-command" role="search" onSubmit={submitSearch}>
           <Search size={21} aria-hidden="true" />
           <label className="tt-sr-only" htmlFor="v2-global-search">Search Total Tools</label>
@@ -268,7 +269,7 @@ export default function Header() {
           <button className={path === "/assistant" ? "v2-ai-submit is-active" : "v2-ai-submit"} type="button" onClick={askAI}><Sparkles size={17} aria-hidden="true" /><span>Ask AI</span></button>
         </form>
         <button ref={launcherTriggerRef} className="v2-quick-find" type="button" onClick={() => setLauncherOpen(true)} aria-expanded={launcherOpen} aria-haspopup="dialog" aria-controls="v2-explore-dialog"><Compass size={18} aria-hidden="true" /><span>Explore</span><kbd aria-hidden="true">⌘K</kbd></button>
-      </Container>
+      </Container>}
 
       {launcherOpen ? (
         <div className="v2-command-overlay" role="presentation" onClick={closeLauncher}>
