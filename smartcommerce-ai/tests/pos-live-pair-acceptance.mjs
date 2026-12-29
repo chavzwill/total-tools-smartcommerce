@@ -186,3 +186,27 @@ evidence = await inspect(fixture.products.price, priceRow.websiteEntityId);
 assert.deepEqual(evidence, { stock: 5, orders: 0, payments: 0 });
 
 console.log('Live SmartCommerce↔POS acceptance passed: replay, lost response reconciliation, concurrency, stock rejection, and price-drift rejection.');
+
+// Read-only pricing parity: an actual branch tier differs from unscoped item price.
+await fixtureCommand('set-branch-tier',fixture.branchId,10);
+const detailAtBranch=await adapter.getProductById(context,String(fixture.products.taxed.id),branchId);
+const tierCatalogue=await adapter.searchProducts(context,{search:'SC-ACCEPT-TAXED',branchId});
+assert.equal(detailAtBranch.success,true);
+assert.equal(tierCatalogue.success,true);
+const tierProduct=tierCatalogue.data.items.find(x=>String(x.id)===String(fixture.products.taxed.id));
+assert.equal(detailAtBranch.data.pricing[0].listPrice,110);
+assert.equal(tierProduct.pricing[0].listPrice,110);
+assert.equal(detailAtBranch.data.pricing[0].metadata.branchId,branchId);
+assert.equal(tierProduct.pricing[0].metadata.branchId,branchId);
+assert.equal((await adapter.getProductById(context,String(fixture.products.taxed.id))).data.pricing[0].listPrice,100);
+assert.equal((await adapter.getProductById(context,String(fixture.products.taxed.id),'999999999')).success,false);
+console.log('Actual POS branch-tier brochure/detail parity passed: base 100; branch 110; invalid branch rejected.');
+
+const {handlePlatformRestRequest}=await import('../src/backend/platformRestApi.ts');
+const routed=await handlePlatformRestRequest(new Request('https://internal.invalid/api/platform/products/'+fixture.products.taxed.id+'?branchId='+branchId),{
+  getProductById:(_request,productId,requestedBranch)=>adapter.getProductById(context,productId,requestedBranch),
+});
+const routedBody=await routed.json();
+assert.equal(routedBody.success,true);
+assert.equal(routedBody.data.pricing[0].listPrice,110);
+assert.equal(routedBody.data.pricing[0].metadata.branchId,branchId);

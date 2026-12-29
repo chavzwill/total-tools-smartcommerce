@@ -135,7 +135,8 @@ export type PlatformBackendService = {
   ): Promise<PlatformApiResult<PlatformPage<CommerceProduct>>>;
   getProductById(
     request: Request,
-    productId: PlatformEntityId
+    productId: PlatformEntityId,
+    branchId?: PlatformEntityId
   ): Promise<PlatformApiResult<CommerceProduct>>;
   createProduct(
     request: Request,

@@ -124,9 +124,9 @@ export function createPlatformBackendService(
       return runtime.adapter.searchProducts(context, query);
     },
 
-    async getProductById(request, productId: PlatformEntityId) {
+    async getProductById(request, productId: PlatformEntityId, branchId?: PlatformEntityId) {
       const context = await getContext(request);
-      return runtime.adapter.getProductById(context, productId);
+      return runtime.adapter.getProductById(context, productId, branchId);
     },
 
     async createProduct(request, input: CommerceProduct) {

@@ -134,7 +134,7 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
       setAvailability({ lookupStatus: "idle" });
       void api.get<CommerceProduct>(`/platform/products/${encodeURIComponent(product.id)}`).then((result) => {
         if (!active) return;
-        if (!result.success) {
+        if (!result.success || String(result.data.id) !== String(product.id)) {
           setPriceLookupStatus("unavailable");
           return;
         }
@@ -147,37 +147,36 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
     }
 
     setAvailability({ lookupStatus: "loading", branchName: branch });
-    void Promise.all([
-      api.get<Branch[]>("/platform/branches"),
-      api.get<CommerceProduct>(`/platform/products/${encodeURIComponent(product.id)}`),
-    ]).then(async ([branches, productResult]) => {
+    void api.get<Branch[]>("/platform/branches").then(async (branches) => {
       if (!active) return;
-      if (productResult.success) {
+      const matching = branches.success ? branches.data.filter((item) => item.active && item.name.trim().toLowerCase() === branch.toLowerCase()) : [];
+      if (matching.length !== 1) {
+        setAvailability({ lookupStatus: "unavailable", branchName: branch });
+        setPriceLookupStatus("unavailable");
+        return;
+      }
+      const selected = matching[0];
+      const branchId = String(selected.id);
+      setAvailability({ lookupStatus: "loading", branchId, branchName: selected.name });
+      const [productResult, result] = await Promise.all([
+        api.get<CommerceProduct>(`/platform/products/${encodeURIComponent(product.id)}?branchId=${encodeURIComponent(branchId)}`),
+        api.get<InventoryAvailability[]>(
+          `/platform/inventory/availability?productId=${encodeURIComponent(product.id)}&branchId=${encodeURIComponent(branchId)}&quantity=1`,
+        ),
+      ]);
+      if (!active) return;
+      if (productResult.success && String(productResult.data.id) === String(product.id)) {
         setProviderProduct(productResult.data);
         setPriceLookupStatus("confirmed");
       } else {
         setPriceLookupStatus("unavailable");
       }
-      if (!branches.success) {
-        setAvailability({ lookupStatus: "unavailable", branchName: branch });
-        return;
-      }
-      const selected = branches.data.find((item) => item.active && item.name.trim().toLowerCase() === branch.toLowerCase());
-      if (!selected) {
-        setAvailability({ lookupStatus: "unavailable", branchName: branch });
-        return;
-      }
-      const branchId = String(selected.id);
-      const result = await api.get<InventoryAvailability[]>(
-        `/platform/inventory/availability?productId=${encodeURIComponent(product.id)}&branchId=${encodeURIComponent(branchId)}&quantity=1`,
-      );
-      if (!active) return;
       if (!result.success) {
         setAvailability({ lookupStatus: "unavailable", branchId, branchName: selected.name });
         return;
       }
-      const record = result.data.find((item) => String(item.branchId || "") === branchId) || result.data[0];
-      setAvailability({ lookupStatus: "confirmed", branchId, branchName: selected.name, record });
+      const record = result.data.find((item) => String(item.branchId || "") === branchId && String(item.productId) === String(product.id));
+      setAvailability({ lookupStatus: record ? "confirmed" : "unavailable", branchId, branchName: selected.name, record });
     }).catch(() => {
       if (active) {
         setAvailability({ lookupStatus: "unavailable", branchName: branch });
@@ -190,9 +189,20 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
 
   if (!product) return <div className="demo-empty"><h1>Product not found</h1><a href={routeHref("/products")}>Return to products</a></div>;
 
-  const blockReason = connected ? purchaseBlockReason(availability, branch, quantity) : undefined;
+  // Do not render or enable purchase using the previous product/branch
+  // during the render before the new asynchronous lookup starts.
+  const currentScope = String(providerProduct?.id) === String(product.id) &&
+    (branch === "Online" ? !availability.branchName : availability.branchName?.toLowerCase() === branch.toLowerCase());
+  const verifiedPrice = currentScope ? selectedProviderPrice(providerProduct, availability.branchId) : undefined;
+  const blockReason = connected
+    ? providerProduct?.active === false || providerProduct?.purchasable === false
+      ? "Not available for purchase"
+      : !currentScope || priceLookupStatus !== "confirmed" || !verifiedPrice || verifiedPrice.amount <= 0
+        ? "Price unavailable"
+        : purchaseBlockReason(availability, branch, quantity)
+    : undefined;
   const displayPrice = connected
-    ? providerPriceText(providerProduct, priceLookupStatus, availability.branchId)
+    ? currentScope ? providerPriceText(providerProduct, priceLookupStatus, availability.branchId) : providerProduct ? "Checking price…" : providerPriceText(undefined, priceLookupStatus)
     : product.price > 0
       ? formatProviderPrice(product.price, "JMD")
       : "Price unavailable";

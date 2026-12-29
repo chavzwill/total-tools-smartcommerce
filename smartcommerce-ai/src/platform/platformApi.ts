@@ -149,12 +149,13 @@ export class SmartCommercePlatformApi {
   }
 
   getProductById(
-    productId: PlatformEntityId
+    productId: PlatformEntityId,
+    branchId?: PlatformEntityId
   ): Promise<PlatformApiResult<CommerceProduct>> {
     const blocked = this.requireCapability<CommerceProduct>("products.read");
     return blocked
       ? Promise.resolve(blocked)
-      : this.adapter.getProductById(this.context, productId);
+      : this.adapter.getProductById(this.context, productId, branchId);
   }
 
   getInventoryAvailability(

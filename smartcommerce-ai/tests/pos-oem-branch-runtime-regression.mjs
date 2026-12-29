@@ -91,6 +91,30 @@ async function inventoryFor(payload, branchId = "branch-A") {
 }
 
 const base = { id: "101", name: "Chain brake", stock_qty: 35, available_qty: 35, min_stock: 1 };
+const branchPriceRow = {...base, branch_id:"branch-A", price:130, tax_rate:15, branch_stock_qty:8};
+let branchPrice = makeAdapter(branchPriceRow);
+let branchDetail = await branchPrice.adapter.getProductById(context,"101","branch-A");
+assert.equal(branchDetail.success,true);
+assert.equal(branchDetail.data.pricing[0].listPrice,130);
+assert.equal(branchDetail.data.pricing[0].metadata.branchId,"branch-A");
+assert.equal(new URL(branchPrice.calls[0]).searchParams.get("branch_id"),"branch-A");
+for (const payload of [{...branchPriceRow,branch_id:undefined},{...branchPriceRow,branch_id:"branch-B"}]) {
+  const fixture = makeAdapter(payload);
+  const detail = await fixture.adapter.getProductById(context,"101","branch-A");
+  assert.equal(detail.success,false);
+  assert.equal(detail.error.code,"PRODUCT_BRANCH_UNVERIFIED");
+  assert.equal(fixture.calls.length,1);
+  const search = makeAdapter({products:[payload]});
+  const listing = await search.adapter.searchProducts(context,{branchId:"branch-A"});
+  assert.equal(listing.data.items[0].pricing,undefined);
+}
+const scoped404Calls=[];
+const scoped404Adapter=createTotalToolsPosReadAdapter({baseUrl:"https://pos.example.invalid",fetchImpl:async url=>{
+  scoped404Calls.push(String(url));return {ok:false,status:404,json:async()=>({error:"missing branch"})};
+}});
+assert.equal((await scoped404Adapter.getProductById(context,"101","branch-A")).success,false);
+assert.equal(scoped404Calls.length,1,"branch 404 must not fall back to global price");
+
 let result = await inventoryFor({ ...base, branch_id: "branch-A", branch_stock_qty: 0, branch_min_stock: 3 });
 assert.equal(result.success, true);
 assert.equal(result.data[0].status, "out_of_stock", "global available_qty must not override zero stock at the selected branch");
