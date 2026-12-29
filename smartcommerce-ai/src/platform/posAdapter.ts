@@ -145,7 +145,8 @@ export interface PosAdapter {
 
   getProductById(
     context: PosAdapterContext,
-    productId: PlatformEntityId
+    productId: PlatformEntityId,
+    branchId?: PlatformEntityId
   ): Promise<PlatformApiResult<CommerceProduct>>;
 
   getInventoryAvailability(

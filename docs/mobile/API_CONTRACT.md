@@ -136,3 +136,21 @@ Verification for this checkpoint: all 57 mobile behavior tests, mobile/server Ty
 existing POS/courier authority regressions and the clean web release build pass. New SQL
 runs in disposable PGlite only; hosted concurrency and the real sender handshake remain
 unverified. App source screens are unchanged from the preceding export checkpoint.
+
+## December 29 forward qualification
+
+The native customer and courier draft is forward-ported onto the qualified
+SmartCommerce main release, including current POS branch provenance and common
+account/guest/native price validation. The native product projection does not
+expose preview prices as retail offers, requires verified tax before enabling
+the purchase action, and continues to report stock as unknown. A saved pending
+payment quote takes precedence over new payment attempts; a new quote cannot
+overwrite an unresolved recovery record. Checkout remains a price quote rather
+than a reservation.
+
+The compatible lockfile audit update addresses the critical/high dependencies
+without a forced Expo SDK downgrade. The mobile workflow now fails on high or
+critical audit findings. The audit still reports three moderate findings in
+Expo's fingerprint/minimatch chain; do not treat this as a zero-vulnerability
+mobile release. Physical devices, signed builds, real reservation/payment
+flows, and POS-authorized courier operations remain acceptance gates.

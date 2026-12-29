@@ -1,3 +1,4 @@
+import {retailPrice} from "../commerce/quotePricing.js";
 type Actor={account:{id:string};audience:string};
 export function publicCatalogueRequest(request:Request,context:{businessAccountId:string;providerId:string}){
  return new Request(request.url,{method:'GET',headers:{'x-business-account-id':context.businessAccountId,'x-provider-id':context.providerId}});
@@ -7,12 +8,11 @@ type Deps={enabled:()=>boolean;limit:(req:any)=>Promise<void>;actor:(req:any)=>P
 // "out of stock". Require a published item and a genuine positive provider
 // price before exposing the native cart action; explicit non-retail denials win.
 const safeProduct=(p:any)=>{
- const pricing=Array.isArray(p.pricing)?p.pricing.map((r:any)=>({
-  currency:typeof r.currency==='string'?r.currency:'JMD',
-  listPrice:Number.isFinite(r.listPrice)&&r.listPrice>=0?r.listPrice:undefined,
-  salePrice:Number.isFinite(r.salePrice)&&r.salePrice>=0?r.salePrice:undefined
- })):[];
- const priced=pricing.some((r:any)=>Number.isFinite(r.salePrice??r.listPrice)&&(r.salePrice??r.listPrice)>0);
+ // Use the same selector as the web cart. A preview or malformed
+ // price is not a purchasable offer; quote creation also needs verified tax.
+ const price=retailPrice(p);
+ const priced=!!retailPrice(p,true);
+ const pricing=price?[{currency:price.currency,listPrice:price.amount}]:[];
  return {id:String(p.id),name:String(p.name||''),description:typeof p.description==='string'?p.description:undefined,
   brand:typeof p.brand==='string'?p.brand:undefined,sku:typeof p.sku==='string'?p.sku:undefined,
   active:p.active===true,purchasable:p.active===true&&p.purchasable!==false&&priced,

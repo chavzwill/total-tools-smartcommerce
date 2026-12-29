@@ -12,6 +12,9 @@ const apiKey = 'pos_acceptance_0123456789abcdef0123456789abcdef';
 const fixturePath = process.env.POS_ACCEPTANCE_FIXTURE_PATH || path.join(posRoot, 'smartcommerce-acceptance-fixture.json');
 
 const definitions = [
+  { key: 'taxed', sku: 'SC-ACCEPT-TAXED', name: 'SmartCommerce acceptance taxed product', price: 100, stock: 5, tax: 15 },
+  { key: 'zero', sku: 'SC-ACCEPT-ZERO', name: 'SmartCommerce acceptance zero branch stock', price: 10, stock: 0, globalStock: 100 },
+  { key: 'hidden', sku: 'SC-ACCEPT-HIDDEN', name: 'SmartCommerce acceptance unpublished', price: 10, stock: 5, published: 0 },
   { key: 'replay', sku: 'SC-ACCEPT-REPLAY', name: 'SmartCommerce acceptance replay', price: 100, stock: 5 },
   { key: 'lost', sku: 'SC-ACCEPT-LOST', name: 'SmartCommerce acceptance lost response', price: 120, stock: 5 },
   { key: 'concurrent', sku: 'SC-ACCEPT-CONCURRENT', name: 'SmartCommerce acceptance concurrency', price: 80, stock: 5 },
@@ -51,13 +54,13 @@ async function seed() {
     if (existing) {
       productId = Number(existing.id);
       await db.execute({
-        sql: 'UPDATE products SET name=?,price=?,cost=?,tax_rate=0,stock_qty=?,min_stock=0,active=1,online_available=1 WHERE id=?',
-        args: [definition.name, definition.price, Math.max(1, definition.price / 2), definition.stock, productId],
+        sql: 'UPDATE products SET name=?,price=?,cost=?,tax_rate=?,stock_qty=?,min_stock=0,active=1,online_available=? WHERE id=?',
+        args: [definition.name, definition.price, Math.max(1, definition.price / 2), definition.tax || 0, definition.globalStock ?? definition.stock, definition.published ?? 1, productId],
       });
     } else {
       const result = await db.execute({
-        sql: 'INSERT INTO products(sku,name,price,cost,tax_rate,stock_qty,min_stock,active,online_available) VALUES(?,?,?,?,0,?,0,1,1)',
-        args: [definition.sku, definition.name, definition.price, Math.max(1, definition.price / 2), definition.stock],
+        sql: 'INSERT INTO products(sku,name,price,cost,tax_rate,stock_qty,min_stock,active,online_available) VALUES(?,?,?,?,?,?,0,1,?)',
+        args: [definition.sku, definition.name, definition.price, Math.max(1, definition.price / 2), definition.tax || 0, definition.globalStock ?? definition.stock, definition.published ?? 1],
       });
       productId = Number(result.lastInsertRowid);
     }
@@ -80,6 +83,14 @@ async function setPrice(productId, price) {
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(amount) || amount < 0) throw new Error('Invalid set-price arguments');
   await db.execute({ sql: 'UPDATE products SET price=? WHERE id=?', args: [amount, id] });
   process.stdout.write(JSON.stringify({ id, price: amount }));
+}
+
+async function setBranchTier(branchId, percent) {
+  await ensureReady();
+  const id=Number(branchId), tier=Number(percent);
+  if(!Number.isSafeInteger(id)||id<=0||!Number.isFinite(tier)||tier<0||tier>100)throw new Error("Invalid set-branch-tier arguments");
+  await db.execute({sql:"UPDATE branches SET price_tier_percent=? WHERE id=?",args:[tier,id]});
+  process.stdout.write(JSON.stringify({id,tier}));
 }
 
 async function inspect(productId, externalOrderId) {
@@ -110,6 +121,7 @@ const task =
   command === 'seed' ? seed() :
   command === 'set-price' ? setPrice(args[0], args[1]) :
   command === 'inspect' ? inspect(args[0], args[1]) :
+  command === 'set-branch-tier' ? setBranchTier(args[0], args[1]) :
   Promise.reject(new Error('Expected seed, set-price, or inspect command'));
 
 task.then(() => process.exit(0)).catch((error) => {

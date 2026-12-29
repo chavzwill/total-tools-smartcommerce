@@ -4,6 +4,10 @@ import { readFile } from "node:fs/promises";
 const page = await readFile(new URL("../src/pages/ProductDetailPage.tsx", import.meta.url), "utf8");
 
 const invariants = [
+  [page.includes('?branchId=${encodeURIComponent(branchId)}') && page.includes('matching.length !== 1'), "detail price is scoped to uniquely resolved provider branch"],
+  [page.includes('String(item.productId) === String(product.id)') && !page.includes('|| result.data[0]'), "inventory response must match product and branch"],
+  [page.includes('providerProduct?.purchasable === false') && page.includes('verifiedPrice.amount <= 0'), "detail refuses absent price and explicit non-retail status"],
+
   [page.includes('from "../lib/shoppingBranch"'), "Product Detail consumes shared shopping branch state"],
   [!page.includes('const SHOPPING_BRANCH_KEY = "smartcommerce_shopping_branch_v1"'), "Product Detail no longer duplicates the shopping-branch storage key"],
   [page.includes("getShoppingBranch") && page.includes("SHOPPING_BRANCH_CHANGED_EVENT") && page.includes("isShoppingBranch"), "Product Detail initializes from and reacts to validated global branch changes"],

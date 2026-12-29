@@ -38,6 +38,8 @@ const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
 const fixtureScript = fileURLToPath(new URL('./pos-live-pair-fixture.cjs', import.meta.url));
 const exec = promisify(execFile);
 const { deliverPosOrder } = await import('../src/server/posOrderDelivery.ts');
+const { createTotalToolsPosReadAdapter } = await import('../src/integrations/totalToolsPosReadAdapter.ts');
+const { retailPrice, quoteLine, quoteTotal } = await import('../src/server/commerce/quotePricing.ts');
 
 async function fixtureCommand(command, ...args) {
   const result = await exec(process.execPath, [fixtureScript, command, ...args.map(String)], {
@@ -90,6 +92,44 @@ const config = (fetchImpl) => ({
 async function inspect(product, externalId) {
   return fixtureCommand('inspect', product.id, externalId);
 }
+
+// Authenticate to the actual isolated POS using the dedicated public read key.
+// The order writer is separate; never use its broader credential for customer reads.
+const readKey = process.env.SMARTCOMMERCE_READ_API_KEY;
+assert.ok(readKey, 'Isolated POS acceptance read credential is required');
+const adapter = createTotalToolsPosReadAdapter({
+  baseUrl:'https://pos.acceptance.test', apiKey:readKey, fetchImpl:localBridgeFetch(),
+});
+const context = { businessAccountId:'acceptance', providerId:'total-tools-pos', requestId:'catalog-acceptance' };
+const branchId = String(fixture.branchId);
+const taxed = await adapter.getProductById(context, String(fixture.products.taxed.id));
+assert.equal(taxed.success, true);
+assert.equal(taxed.data.pricing[0].taxRate, 0.15);
+const line = quoteLine(retailPrice(taxed.data, true), 2);
+const total = quoteTotal(line.subtotalMinor, line.taxMinor);
+assert.equal(total, 23000);
+const zero = await adapter.getInventoryAvailability(context,{productId:String(fixture.products.zero.id),branchId});
+assert.equal(zero.success,true);
+assert.equal(zero.data[0].status,'out_of_stock');
+assert.equal(zero.data[0].quantityAvailable,0);
+const listed = await adapter.searchProducts(context,{search:'SC-ACCEPT-ZERO',branchId});
+assert.equal(listed.success,true);
+assert.equal(listed.data.items.find(x=>String(x.id)===String(fixture.products.zero.id)).metadata.branchStockQty,0);
+const hidden = await adapter.getProductById(context,String(fixture.products.hidden.id));
+assert.equal(hidden.success,false);
+const invalidBranch = await adapter.getInventoryAvailability(context,{productId:String(fixture.products.taxed.id),branchId:'999999999'});
+assert.equal(invalidBranch.success,false);
+const raw = await fetch(new URL('/api/products/'+fixture.products.taxed.id,httpOrigin),{headers:{'X-API-Key':readKey}});
+assert.equal(raw.status,200);
+const publicRecord = await raw.json();
+for(const key of ['cost','supplier_id','stock_qty','purchase_price']) assert.equal(Object.hasOwn(publicRecord,key),false);
+const writeDenied = await fetch(new URL('/api/smartcommerce-orders',httpOrigin),{method:'POST',headers:{'X-API-Key':readKey,'Content-Type':'application/json'},body:'{}'});
+assert.equal(writeDenied.status,403);
+const taxedOrder = row('taxed',fixture.products.taxed,2,total/100);
+const taxResult = await deliverPosOrder(taxedOrder,config(localBridgeFetch()));
+assert.equal(taxResult.state,'accepted',JSON.stringify(taxResult));
+assert.deepEqual(await inspect(fixture.products.taxed,taxedOrder.websiteEntityId),{stock:3,orders:1,payments:1});
+console.log('Actual POS catalogue, dedicated read-key restrictions, branch zero, unpublished product and tax-inclusive settlement parity passed.');
 
 // 1. Duplicate delivery must reconcile to one POS transaction and one stock decrement.
 const replayRow = row('replay', fixture.products.replay, 1, 100);
@@ -146,3 +186,27 @@ evidence = await inspect(fixture.products.price, priceRow.websiteEntityId);
 assert.deepEqual(evidence, { stock: 5, orders: 0, payments: 0 });
 
 console.log('Live SmartCommerce↔POS acceptance passed: replay, lost response reconciliation, concurrency, stock rejection, and price-drift rejection.');
+
+// Read-only pricing parity: an actual branch tier differs from unscoped item price.
+await fixtureCommand('set-branch-tier',fixture.branchId,10);
+const detailAtBranch=await adapter.getProductById(context,String(fixture.products.taxed.id),branchId);
+const tierCatalogue=await adapter.searchProducts(context,{search:'SC-ACCEPT-TAXED',branchId});
+assert.equal(detailAtBranch.success,true);
+assert.equal(tierCatalogue.success,true);
+const tierProduct=tierCatalogue.data.items.find(x=>String(x.id)===String(fixture.products.taxed.id));
+assert.equal(detailAtBranch.data.pricing[0].listPrice,110);
+assert.equal(tierProduct.pricing[0].listPrice,110);
+assert.equal(detailAtBranch.data.pricing[0].metadata.branchId,branchId);
+assert.equal(tierProduct.pricing[0].metadata.branchId,branchId);
+assert.equal((await adapter.getProductById(context,String(fixture.products.taxed.id))).data.pricing[0].listPrice,100);
+assert.equal((await adapter.getProductById(context,String(fixture.products.taxed.id),'999999999')).success,false);
+console.log('Actual POS branch-tier brochure/detail parity passed: base 100; branch 110; invalid branch rejected.');
+
+const {handlePlatformRestRequest}=await import('../src/backend/platformRestApi.ts');
+const routed=await handlePlatformRestRequest(new Request('https://internal.invalid/api/platform/products/'+fixture.products.taxed.id+'?branchId='+branchId,{headers:{'x-business-account-id':context.businessAccountId,'x-provider-id':context.providerId}}),{
+  getProductById:(_request,productId,requestedBranch)=>adapter.getProductById(context,productId,requestedBranch),
+});
+const routedBody=await routed.json();
+assert.equal(routedBody.success,true,JSON.stringify(routedBody));
+assert.equal(routedBody.data.pricing[0].listPrice,110);
+assert.equal(routedBody.data.pricing[0].metadata.branchId,branchId);

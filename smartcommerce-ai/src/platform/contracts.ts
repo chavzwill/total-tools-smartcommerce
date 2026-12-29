@@ -121,6 +121,7 @@ export type ProductPricing = {
   salePrice?: number;
   commercialPrice?: number;
   taxInclusive?: boolean;
+  /** Fraction (0.15 means 15%); undefined means the tax rate is not verified. */
   taxRate?: number;
   priceListId?: PlatformEntityId;
   validFrom?: ISODateTime;

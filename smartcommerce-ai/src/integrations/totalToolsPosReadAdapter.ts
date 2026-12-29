@@ -33,6 +33,9 @@ export type TotalToolsPosReadAdapterOptions = {
   baseUrl: string;
   apiKey?: string;
   apiKeyHeader?: string;
+  // Server-only Vercel deployment-protection bypass for the trusted POS host.
+  // This is NOT the POS API key and never belongs in VITE_ variables.
+  deploymentProtectionBypass?: string;
   defaultCurrency?: string;
   fetchImpl?: typeof fetch;
 };
@@ -69,7 +72,7 @@ const textValue = (row: JsonRecord, keys: string[]) => {
 
 const numberValue = (row: JsonRecord, keys: string[]) => {
   const value = firstValue(row, keys);
-  if (value === undefined) return undefined;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 };
@@ -123,6 +126,7 @@ export function createTotalToolsPosReadAdapter(
   const requestFetch = options.fetchImpl ?? fetch;
   const apiKeyHeader = options.apiKeyHeader || "X-API-Key";
   const currency = options.defaultCurrency || "JMD";
+  const protectedVercelHost = new URL(baseUrl).hostname.toLowerCase().endsWith(".vercel.app");
 
   const request = async <T>(
     context: PosAdapterContext,
@@ -140,6 +144,9 @@ export function createTotalToolsPosReadAdapter(
         headers: {
           Accept: "application/json",
           ...(options.apiKey ? { [apiKeyHeader]: options.apiKey } : {}),
+          ...(protectedVercelHost && options.deploymentProtectionBypass
+            ? { "X-Vercel-Protection-Bypass": options.deploymentProtectionBypass }
+            : {}),
           ...(context.requestId ? { "X-Request-Id": context.requestId } : {}),
         },
       });
@@ -211,16 +218,39 @@ export function createTotalToolsPosReadAdapter(
     };
   };
 
-  const mapProduct = (context: PosAdapterContext, row: JsonRecord): CommerceProduct | undefined => {
+  const mapProduct = (context: PosAdapterContext, row: JsonRecord, expectedBranchId?: string): CommerceProduct | undefined => {
     const id = textValue(row, ["id", "product_id", "productId"]);
     const name = textValue(row, ["name", "product_name", "productName", "description"]);
     if (!id || !name) return undefined;
 
     const productType = textValue(row, ["product_type", "productType", "type"])?.toLowerCase();
     const price = numberValue(row, ["price", "selling_price", "sale_price", "unit_price"]);
+    // Total Tools POS settles the listed price exclusive of tax_rate (percent).
+    // Canonical ProductPricing.taxRate is a fraction, never a percentage.
+    const taxPercent = numberValue(row, ["tax_rate"]);
+    const taxRate = taxPercent !== undefined && taxPercent >= 0 && taxPercent <= 100 ? taxPercent / 100 : undefined;
     const imagePath = textValue(row, ["image_path", "image", "image_url"]);
     const categoryId = textValue(row, ["category_id", "categoryId"]);
+    const brand = textValue(row, ["brand", "brand_name", "manufacturer"]);
+    const modelNumber = textValue(row, ["model_number", "modelNumber"]);
+    const manufacturerPartNumber = textValue(row, [
+      "manufacturer_part_number",
+      "manufacturerPartNumber",
+      "oem_part_number",
+      "oemPartNumber",
+      "mpn",
+    ]);
+    const serviceFlag = booleanValue(row, ["is_service", "service"]);
+    const rentalFlag = booleanValue(row, ["is_rental", "rental"]);
     const explicitRentable = booleanValue(row, ["rentable", "is_rentable", "rental_enabled"]);
+    // The POS's published catalogue now carries explicit branch fields.
+    // Do not treat global stock_qty as a branch snapshot. Require a matching
+    // branch ID from the trusted POS response, including for zero quantity.
+    const returnedBranchId = textValue(row, ["branch_id", "branchId"]);
+    const branchQuantity = numberValue(row, ["branch_stock_qty", "branchStockQty"]);
+    const branchMinimum = numberValue(row, ["branch_min_stock", "branchMinStock"]);
+    const branchStockVerified = Boolean(expectedBranchId &&
+      returnedBranchId === expectedBranchId && branchQuantity !== undefined);
 
     return {
       id,
@@ -228,7 +258,7 @@ export function createTotalToolsPosReadAdapter(
       sku: textValue(row, ["sku", "item_code", "product_code", "code"]),
       barcode: textValue(row, ["barcode", "upc", "ean"]),
       name,
-      brand: textValue(row, ["brand", "manufacturer"]),
+      brand,
       categoryIds: categoryId ? [categoryId] : undefined,
       description: textValue(row, ["description", "long_description"]),
       images: imagePath
@@ -240,22 +270,39 @@ export function createTotalToolsPosReadAdapter(
             source: "external",
           }]
         : undefined,
-      pricing: price !== undefined
-        ? [{ currency, listPrice: price, taxInclusive: undefined }]
+      pricing: price !== undefined && (!expectedBranchId || returnedBranchId === expectedBranchId)
+        ? [{ currency, listPrice: price, taxInclusive: false, taxRate, ...(expectedBranchId ? { metadata: { branchId: expectedBranchId } } : {}) }]
         : undefined,
-      purchasable: productType ? !["service"].includes(productType) : undefined,
-      rentable: explicitRentable ?? (productType === "rental" ? true : undefined),
+      // The POS exposes is_service / is_rental instead of product_type.
+      // Never offer a normal retail Add-to-Cart action for these records.
+      purchasable: serviceFlag === true || rentalFlag === true
+        ? false
+        : productType ? !["service", "rental"].includes(productType) : undefined,
+      rentable: explicitRentable ?? (rentalFlag === true || productType === "rental" ? true : undefined),
       repairable: booleanValue(row, ["repairable", "is_repairable"]),
       taxable: booleanValue(row, ["taxable", "is_taxable", "track_tax"]),
-      active: booleanValue(row, ["is_active", "active"]) ?? true,
+      active: (booleanValue(row, ["is_active", "active"]) ?? true) &&
+        (booleanValue(row, ["online_available", "onlineAvailable"]) ?? true),
       attributes: {
+        ...(brand ? { Brand: brand } : {}),
+        ...(modelNumber && !manufacturerPartNumber ? { Model: modelNumber } : {}),
+        ...(manufacturerPartNumber ? { "Manufacturer Part Number": manufacturerPartNumber } : {}),
         ...(productType ? { productType } : {}),
         ...(numberValue(row, ["stock_qty"]) !== undefined
           ? { stockQuantity: numberValue(row, ["stock_qty"]) as number }
           : {}),
       },
       externalRefs: [{ providerId: context.providerId, externalId: id, externalType: "product" }],
-      metadata: { source: "total-tools-pos" },
+      metadata: {
+        source: "total-tools-pos",
+        ...(branchStockVerified
+          ? {
+              branchStockId: expectedBranchId as string,
+              branchStockQty: branchQuantity as number,
+              ...(branchMinimum !== undefined ? { branchMinStock: branchMinimum } : {}),
+            }
+          : {}),
+      },
     };
   };
 
@@ -265,10 +312,27 @@ export function createTotalToolsPosReadAdapter(
     productId: string,
     branchId?: string
   ): InventoryAvailability => {
-    const onHand = numberValue(row, ["stock_qty", "quantity_on_hand", "qty_on_hand"]);
-    const available = numberValue(row, ["available_qty", "quantity_available", "qty_available"]) ?? onHand;
+    // A branch-scoped request must never borrow aggregate or another branch's
+    // stock quantities. Older POS endpoints may return only global stock.
+    // That is an unknown branch result, not proof that this branch has stock.
+    const branchScoped = Boolean(branchId);
+    const onHand = branchScoped
+      ? numberValue(row, ["branch_stock_qty", "branchStockQty"])
+      : numberValue(row, ["stock_qty", "quantity_on_hand", "qty_on_hand"]);
+    const available = branchScoped
+      ? numberValue(row, ["branch_available_qty", "branchAvailableQty"]) ?? onHand
+      : numberValue(row, ["available_qty", "quantity_available", "qty_available"]) ?? onHand;
+    const minimum = branchScoped
+      ? numberValue(row, ["branch_min_stock", "branchMinStock"])
+      : numberValue(row, ["min_stock"]);
     let status: InventoryAvailability["status"] = "unknown";
-    if (available !== undefined) status = available > 0 ? "in_stock" : "out_of_stock";
+    if (available !== undefined) {
+      status = available <= 0
+        ? "out_of_stock"
+        : minimum !== undefined && available <= minimum
+          ? "low_stock"
+          : "in_stock";
+    }
     return {
       productId,
       branchId,
@@ -340,18 +404,47 @@ export function createTotalToolsPosReadAdapter(
       });
       if (!result.success) return result;
       const rows = rowsFromPayload(result.data);
-      const items = rows.map((row) => mapProduct(context, row)).filter(Boolean) as CommerceProduct[];
+      const items = rows.map((row) => mapProduct(context, row, query?.branchId)).filter(Boolean) as CommerceProduct[];
       return { ...result, data: pageFromRows(items, result.data) };
     },
 
-    async getProductById(context, productId: PlatformEntityId) {
-      const direct = await request<unknown>(context, `/api/products/${encodeURIComponent(productId)}`);
+    async getProductById(context, productId: PlatformEntityId, branchId?: PlatformEntityId) {
+      const direct = await request<unknown>(context, `/api/products/${encodeURIComponent(productId)}`, { branch_id: branchId });
       if (direct.success) {
-        const row = asRecord(direct.data) || rowsFromPayload(direct.data)[0];
-        const product = row ? mapProduct(context, row) : undefined;
+        const envelope = asRecord(direct.data);
+        const row = asRecord(envelope?.product) ||
+          asRecord(envelope?.data) ||
+          (envelope && textValue(envelope, ["id", "product_id", "productId"]) ? envelope : undefined) ||
+          rowsFromPayload(direct.data)[0];
+        // URL identity is authoritative. A valid-looking but mismatched product
+        // must never be returned as another product's catalogue detail.
+        if (!row || textValue(row, ["id", "product_id", "productId"]) !== productId) {
+          return {
+            success: false,
+            error: { code: "PRODUCT_ID_MISMATCH", message: "POS returned an unverified product identity." },
+            requestId: context.requestId,
+          };
+        }
+        if (branchId && textValue(row, ["branch_id", "branchId"]) !== branchId) {
+          return {
+            success: false,
+            error: { code: "PRODUCT_BRANCH_UNVERIFIED", message: "POS did not confirm pricing for the requested branch." },
+            requestId: context.requestId,
+          };
+        }
+        const product = mapProduct(context, row, branchId);
         if (product) return { ...direct, data: product };
+        return {
+          success: false,
+          error: { code: "INVALID_PRODUCT_RESPONSE", message: "POS returned an incomplete product." },
+          requestId: context.requestId,
+        };
       }
 
+      // Do not turn a POS authorization, rate-limit or network failure into a
+      // second fuzzy search. Only a genuine not-found can use the exact-ID
+      // compatibility lookup below.
+      if (branchId || direct.error.code !== "TOTAL_TOOLS_POS_HTTP_404") return direct;
       const fallback = await request<unknown>(context, "/api/products", { search: productId });
       if (!fallback.success) return fallback;
       const row = rowsFromPayload(fallback.data).find((candidate) =>
@@ -368,21 +461,39 @@ export function createTotalToolsPosReadAdapter(
     },
 
     async getInventoryAvailability(context, query: InventoryAvailabilityQuery) {
-      const result = await request<unknown>(context, "/api/products", {
-        branch_id: query.branchId,
-        search: query.productId,
-      });
-      if (!result.success) return result;
-      const row = rowsFromPayload(result.data).find((candidate) =>
-        textValue(candidate, ["id", "product_id", "productId"]) === query.productId
+      const result = await request<unknown>(
+        context,
+        `/api/products/${encodeURIComponent(query.productId)}`,
+        { branch_id: query.branchId }
       );
-      return row
-        ? { ...result, data: [inventoryFromProduct(context, row, query.productId, query.branchId)] }
-        : {
-            success: false,
-            error: { code: "INVENTORY_PRODUCT_NOT_FOUND", message: `Product ${query.productId} was not returned for the requested branch.` },
-            requestId: context.requestId,
-          };
+      if (!result.success) return result;
+      const envelope = asRecord(result.data);
+      const row = asRecord(envelope?.product) ||
+        asRecord(envelope?.data) ||
+        (envelope && textValue(envelope, ["id", "product_id", "productId"]) ? envelope : undefined) ||
+        rowsFromPayload(result.data)[0];
+      // Direct URL lookups are only trusted if the returned identity agrees.
+      // An ignored branch_id parameter must not let another branch's data through.
+      const responseProductId = row && textValue(row, ["id", "product_id", "productId"]);
+      if (!row || responseProductId !== query.productId) {
+        return {
+          success: false,
+          error: { code: "INVENTORY_PRODUCT_NOT_FOUND", message: `Product ${query.productId} was not returned for the requested branch.` },
+          requestId: context.requestId,
+        };
+      }
+      const responseBranchId = textValue(row, ["branch_id", "branchId"]);
+      if (query.branchId && responseBranchId && responseBranchId !== query.branchId) {
+        return {
+          success: false,
+          error: { code: "INVENTORY_BRANCH_MISMATCH", message: "POS returned inventory for a different branch." },
+          requestId: context.requestId,
+        };
+      }
+      return {
+        ...result,
+        data: [inventoryFromProduct(context, query.branchId && responseBranchId !== query.branchId ? {} : row, query.productId, query.branchId)],
+      };
     },
 
     listRentalAssets: async (_context: PosAdapterContext, _query?: RentalAssetQuery): Promise<PlatformApiResult<PlatformPage<RentalAsset>>> => unsupported("Rental asset listing"),

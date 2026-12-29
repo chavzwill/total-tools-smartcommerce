@@ -33,6 +33,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Install mobile workspace dependencies
         run: npm ci --no-audit --no-fund
+      - name: Mobile dependency security gate
+        run: npm audit --audit-level=high
       - run: npm test
       - run: npm run typecheck
       - run: npm run export --workspace @smartcommerce/customer

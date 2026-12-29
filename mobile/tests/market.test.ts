@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {Readable} from 'node:stream';
 import {createMobileMarketHandler,publicCatalogueRequest} from '../../smartcommerce-ai/src/server/mobile/marketHandler';
 import {handlePlatformRestRequest} from '../../smartcommerce-ai/src/backend/platformRestApi';
-const defaultProduct={id:'p',name:'Saw',active:true,pricing:[{currency:'JMD',listPrice:200,commercialPrice:1}],metadata:{secret:'private'}};
+const defaultProduct={id:'p',name:'Saw',active:true,pricing:[{currency:'JMD',listPrice:200,commercialPrice:1,taxInclusive:false,taxRate:0.15}],metadata:{secret:'private'}};
 async function run(path:string,actor:any=null,record:any=defaultProduct){let body:any,status=0;const calls:string[]=[];
  const handler=createMobileMarketHandler({enabled:()=>true,limit:async()=>{},actor:async()=>actor,publicRead:async request=>{
   calls.push(request.url);expect(request.headers.get('x-actor-id')).toBeNull();
@@ -26,6 +26,15 @@ it('does not offer native checkout for explicitly non-purchasable or unpriced pr
  expect(unpriced.body.items[0].purchasable).toBe(false);
  const zeroPrice=await run('/catalogue',null,{...defaultProduct,pricing:[{currency:'JMD',listPrice:0}]});
  expect(zeroPrice.body.items[0].purchasable).toBe(false);
+});
+it('shares strict price/tax and preview policy with checkout',async()=>{
+ const preview=await run('/catalogue',null,{...defaultProduct,metadata:{source:'preview_catalogue'}});
+ expect(preview.body.items[0].purchasable).toBe(false);
+ expect(preview.body.items[0].pricing).toEqual([]);
+ const unknownTax=await run('/catalogue',null,{...defaultProduct,pricing:[{currency:'JMD',listPrice:200}]});
+ expect(unknownTax.body.items[0].purchasable).toBe(false);
+ const unknownCurrency=await run('/catalogue',null,{...defaultProduct,pricing:[{listPrice:200,taxInclusive:true}]});
+ expect(unknownCurrency.body.items[0].pricing).toEqual([]);
 });
 it('never reveals unpublished products by direct lookup or mistaken product identity',async()=>{
  const unpublished={...defaultProduct,active:false};
