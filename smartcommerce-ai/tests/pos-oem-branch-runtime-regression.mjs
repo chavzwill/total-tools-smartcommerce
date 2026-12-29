@@ -91,25 +91,31 @@ async function inventoryFor(payload, branchId = "branch-A") {
 }
 
 const base = { id: "101", name: "Chain brake", stock_qty: 35, available_qty: 35, min_stock: 1 };
-let result = await inventoryFor({ ...base, branch_stock_qty: 0, branch_min_stock: 3 });
+let result = await inventoryFor({ ...base, branch_id: "branch-A", branch_stock_qty: 0, branch_min_stock: 3 });
 assert.equal(result.success, true);
 assert.equal(result.data[0].status, "out_of_stock", "global available_qty must not override zero stock at the selected branch");
 assert.equal(result.data[0].quantityAvailable, 0);
 
-result = await inventoryFor({ ...base, branch_stock_qty: 2, branch_min_stock: 3 });
+result = await inventoryFor({ ...base, branch_id: "branch-A", branch_stock_qty: 2, branch_min_stock: 3 });
 assert.equal(result.data[0].status, "low_stock", "branch-specific minimum governs low stock");
 assert.equal(result.data[0].quantityOnHand, 2);
 
-result = await inventoryFor({ ...base, branch_stock_qty: 8, branch_min_stock: 3 });
+result = await inventoryFor({ ...base, branch_id: "branch-A", branch_stock_qty: 8, branch_min_stock: 3 });
 assert.equal(result.data[0].status, "in_stock");
 assert.equal(result.data[0].quantityAvailable, 8);
+
+result = await inventoryFor({ ...base, branch_stock_qty: 8, branch_available_qty: 7, branch_min_stock: 3 });
+assert.equal(result.data[0].status, "unknown", "branch quantity without matching branch identity stays unknown");
+assert.equal(result.data[0].quantityAvailable, undefined);
+result = await inventoryFor({ ...base, branch_id: "branch-A", branch_stock_qty: false, branch_available_qty: " " });
+assert.equal(result.data[0].status, "unknown", "boolean or blank inventory is not a number");
 
 result = await inventoryFor(base);
 assert.equal(result.data[0].status, "unknown", "unscoped global quantities cannot be presented as branch stock");
 assert.equal(result.data[0].quantityOnHand, undefined);
 assert.equal(result.data[0].quantityAvailable, undefined);
 
-result = await inventoryFor({ data: { ...base, branch_stock_qty: 1, branch_min_stock: 2 } });
+result = await inventoryFor({ data: { ...base, branch_id: "branch-A", branch_stock_qty: 1, branch_min_stock: 2 } });
 assert.equal(result.data[0].status, "low_stock", "wrapped POS product payload is supported");
 
 result = await inventoryFor({ ...base, id: "999", branch_stock_qty: 4 });

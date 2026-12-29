@@ -90,6 +90,7 @@ jobs:
           POS_ACCEPTANCE_POS_ROOT: ${{ github.workspace }}/.acceptance/pos-system
           POS_ACCEPTANCE_FIXTURE_PATH: ${{ runner.temp }}/smartcommerce-pos-fixture.json
           POS_ACCEPTANCE_HTTP_ORIGIN: http://127.0.0.1:3001
+          SMARTCOMMERCE_READ_API_KEY: smartcommerce-local-pair-fixture-read-only-2026
           TURSO_DATABASE_URL: ''
           TURSO_AUTH_TOKEN: ''
         run: |

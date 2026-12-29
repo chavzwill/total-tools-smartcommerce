@@ -1,3 +1,4 @@
+import { retailPrice, quoteLine, quoteTotal, type QuoteProduct } from "../src/server/commerce/quotePricing.js";
 import { createHash } from "node:crypto";
 import { handlePlatformRestRequest } from "../src/backend/platformRestApi.js";
 import { createConfiguredTotalToolsPlatformService } from "../src/integrations/totalToolsPlatformRuntime.js";
@@ -10,22 +11,7 @@ const MAX_ITEMS = 80;
 const platformService = createConfiguredTotalToolsPlatformService();
 
 type GuestItemInput = { productId?: string; quantity?: number };
-type ProductPricing = {
-  currency?: string;
-  listPrice?: number;
-  salePrice?: number;
-  taxInclusive?: boolean;
-  taxRate?: number;
-};
-type ProviderProduct = {
-  id: string;
-  name?: string;
-  sku?: string;
-  brand?: string;
-  purchasable?: boolean;
-  active?: boolean;
-  pricing?: ProductPricing[];
-};
+type ProviderProduct = QuoteProduct;
 
 function firstHeader(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -74,21 +60,11 @@ async function fetchProduct(productId: string): Promise<ProviderProduct | undefi
   if (!response.ok) return undefined;
   const payload = await response.json().catch(() => undefined) as any;
   if (!payload?.success || !payload.data) return undefined;
-  return payload.data as ProviderProduct;
+  const product = payload.data as ProviderProduct;
+  return String(product.id) === productId ? product : undefined;
 }
 
-function retailPrice(product: ProviderProduct) {
-  const pricing = Array.isArray(product.pricing) ? product.pricing : [];
-  const selected = pricing.find((entry) => Number.isFinite(entry.salePrice)) || pricing.find((entry) => Number.isFinite(entry.listPrice));
-  const amount = selected?.salePrice ?? selected?.listPrice;
-  if (!selected || !Number.isFinite(amount) || Number(amount) < 0) return undefined;
-  return {
-    amount: Number(amount),
-    currency: String(selected.currency || "JMD").toUpperCase(),
-    taxInclusive: Boolean(selected.taxInclusive),
-    taxRate: Number.isFinite(selected.taxRate) ? Number(selected.taxRate) : undefined,
-  };
-}
+
 
 function normalizeItems(rawItems: GuestItemInput[]) {
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > MAX_ITEMS) {
@@ -101,7 +77,9 @@ function normalizeItems(rawItems: GuestItemInput[]) {
     if (!productId || productId.length > 180 || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
       throw Object.assign(new Error("INVALID_GUEST_CART"), { status: 400 });
     }
-    combined.set(productId, Math.min(999, (combined.get(productId) || 0) + quantity));
+    const combinedQuantity = (combined.get(productId) || 0) + quantity;
+    if (combinedQuantity > 999) throw Object.assign(new Error("INVALID_GUEST_CART"), { status: 400 });
+    combined.set(productId, combinedQuantity);
   }
   return [...combined.entries()].map(([productId, quantity]) => ({ productId, quantity }));
 }
@@ -135,21 +113,21 @@ export default async function handler(request: any, response: any) {
     const input = await readJsonBody<{ items?: GuestItemInput[] }>(request);
     const items = normalizeItems(input.items || []);
     const snapshotItems: Array<{ productId: string; sku?: string | null; name: string; quantity: number; unitPrice: number; currency: string }> = [];
-    let subtotal = 0;
+    let subtotalMinor = 0;
     let taxMinor = 0;
     let currency: string | undefined;
 
     for (const item of items) {
       const product = await fetchProduct(item.productId);
-      const price = product ? retailPrice(product) : undefined;
+      const price = product ? retailPrice(product, true) : undefined;
       if (!product || product.active === false || product.purchasable === false || !price) {
         throw Object.assign(new Error("ITEM_REVALIDATION_FAILED"), { status: 409 });
       }
       if (currency && currency !== price.currency) throw Object.assign(new Error("MIXED_CURRENCY_CART"), { status: 409 });
       currency = price.currency;
-      const line = price.amount * item.quantity;
-      subtotal += line;
-      if (!price.taxInclusive && price.taxRate && price.taxRate > 0) taxMinor += Math.round(line * price.taxRate * 100);
+      const line = quoteLine(price, item.quantity);
+      subtotalMinor += line.subtotalMinor;
+      taxMinor += line.taxMinor;
       snapshotItems.push({
         productId: product.id,
         sku: product.sku || null,
@@ -160,8 +138,7 @@ export default async function handler(request: any, response: any) {
       });
     }
 
-    const subtotalMinor = Math.round(subtotal * 100);
-    const totalMinor = subtotalMinor + taxMinor;
+    const totalMinor = quoteTotal(subtotalMinor, taxMinor);
     const quoteBucket = Math.floor(Date.now() / QUOTE_TTL_MS);
     const fingerprint = stableHash({ kind: "guest", quoteBucket, snapshotItems, subtotalMinor, taxMinor, totalMinor });
     const quote = {

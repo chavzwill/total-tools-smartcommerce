@@ -1,3 +1,4 @@
+import { retailPrice, quoteLine, quoteTotal, type QuoteProduct } from "../src/server/commerce/quotePricing.js";
 import { neon } from "@neondatabase/serverless";
 import { createHash, randomBytes } from "node:crypto";
 import { handlePlatformRestRequest } from "../src/backend/platformRestApi.js";
@@ -12,6 +13,7 @@ const COOKIE_NAME = "sc_session";
 const MAX_BODY_BYTES = 24_000;
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 const CART_MUTATION_LIMIT = 120;
+const MAX_QUOTE_ITEMS = 80;
 const QUOTE_CUSTOMER_LIMIT = 12;
 const QUOTE_IP_LIMIT = 40;
 const platformService = createConfiguredTotalToolsPlatformService();
@@ -25,24 +27,7 @@ type CartItemRow = {
   quantity: number;
 };
 
-type ProductPricing = {
-  currency?: string;
-  listPrice?: number;
-  salePrice?: number;
-  commercialPrice?: number;
-  taxInclusive?: boolean;
-  taxRate?: number;
-};
-
-type ProviderProduct = {
-  id: string;
-  name?: string;
-  sku?: string;
-  brand?: string;
-  purchasable?: boolean;
-  active?: boolean;
-  pricing?: ProductPricing[];
-};
+type ProviderProduct = QuoteProduct;
 
 type CartViewItem = {
   id: string;
@@ -176,21 +161,11 @@ async function fetchProduct(_request: any, productId: string): Promise<ProviderP
   if (!response.ok) return undefined;
   const payload = await response.json().catch(() => undefined) as any;
   if (!payload?.success || !payload.data) return undefined;
-  return payload.data as ProviderProduct;
+  const product = payload.data as ProviderProduct;
+  return String(product.id) === productId ? product : undefined;
 }
 
-function retailPrice(product: ProviderProduct) {
-  const pricing = Array.isArray(product.pricing) ? product.pricing : [];
-  const selected = pricing.find((entry) => Number.isFinite(entry.salePrice)) || pricing.find((entry) => Number.isFinite(entry.listPrice));
-  const amount = selected?.salePrice ?? selected?.listPrice;
-  if (!selected || !Number.isFinite(amount) || Number(amount) < 0) return undefined;
-  return {
-    amount: Number(amount),
-    currency: String(selected.currency || "JMD").toUpperCase(),
-    taxInclusive: Boolean(selected.taxInclusive),
-    taxRate: Number.isFinite(selected.taxRate) ? Number(selected.taxRate) : undefined,
-  };
-}
+
 
 async function cartView(request: any, cartId: string) {
   const rows = await cartRows(cartId);
@@ -225,29 +200,29 @@ async function cartView(request: any, cartId: string) {
 async function createQuote(request: any, customerId: string, cartId: string) {
   const rows = await cartRows(cartId);
   if (!rows.length) throw Object.assign(new Error("CART_EMPTY"), { status: 400 });
+  if (rows.length > MAX_QUOTE_ITEMS) throw Object.assign(new Error("CART_QUOTE_LIMIT"), { status: 409 });
   if (rows.some((row) => row.item_type !== "product")) throw Object.assign(new Error("RENTAL_CHECKOUT_NOT_READY"), { status: 409 });
 
   const snapshotItems: any[] = [];
-  let subtotal = 0;
+  let subtotalMinor = 0;
   let currency: string | undefined;
   let taxMinor = 0;
 
   for (const row of rows) {
     const product = await fetchProduct(request, row.provider_item_id);
-    const price = product ? retailPrice(product) : undefined;
+    const price = product ? retailPrice(product, true) : undefined;
     if (!product || product.active === false || product.purchasable === false || !price) {
       throw Object.assign(new Error("ITEM_REVALIDATION_FAILED"), { status: 409 });
     }
     if (currency && currency !== price.currency) throw Object.assign(new Error("MIXED_CURRENCY_CART"), { status: 409 });
     currency = price.currency;
-    const line = price.amount * row.quantity;
-    subtotal += line;
-    if (!price.taxInclusive && price.taxRate && price.taxRate > 0) taxMinor += Math.round(line * price.taxRate * 100);
+    const line = quoteLine(price, row.quantity);
+    subtotalMinor += line.subtotalMinor;
+    taxMinor += line.taxMinor;
     snapshotItems.push({ productId: product.id, sku: product.sku || null, name: product.name || product.id, quantity: row.quantity, unitPrice: price.amount, currency: price.currency });
   }
 
-  const subtotalMinor = Math.round(subtotal * 100);
-  const totalMinor = subtotalMinor + taxMinor;
+  const totalMinor = quoteTotal(subtotalMinor, taxMinor);
   const quoteBucket = Math.floor(Date.now() / QUOTE_TTL_MS);
   const quoteFingerprint = stableHash({ customerId, cartId, quoteBucket, snapshotItems, subtotalMinor, taxMinor, totalMinor });
   const id = `qte_${quoteFingerprint.slice(0, 32)}`;
@@ -362,6 +337,7 @@ export default async function handler(request: any, response: any) {
     }
     const publicErrors: Record<string, string> = {
       CART_EMPTY: "Your cart is empty.",
+      CART_QUOTE_LIMIT: "A quote can contain at most 80 distinct items. Split larger orders into separate carts.",
       RENTAL_CHECKOUT_NOT_READY: "Rental checkout requires rental verification before payment.",
       ITEM_REVALIDATION_FAILED: "One or more items could not be revalidated against live provider data.",
       MIXED_CURRENCY_CART: "The current cart contains incompatible currencies.",

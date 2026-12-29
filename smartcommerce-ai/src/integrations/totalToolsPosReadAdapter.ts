@@ -72,7 +72,7 @@ const textValue = (row: JsonRecord, keys: string[]) => {
 
 const numberValue = (row: JsonRecord, keys: string[]) => {
   const value = firstValue(row, keys);
-  if (value === undefined) return undefined;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 };
@@ -225,6 +225,10 @@ export function createTotalToolsPosReadAdapter(
 
     const productType = textValue(row, ["product_type", "productType", "type"])?.toLowerCase();
     const price = numberValue(row, ["price", "selling_price", "sale_price", "unit_price"]);
+    // Total Tools POS settles the listed price exclusive of tax_rate (percent).
+    // Canonical ProductPricing.taxRate is a fraction, never a percentage.
+    const taxPercent = numberValue(row, ["tax_rate"]);
+    const taxRate = taxPercent !== undefined && taxPercent >= 0 && taxPercent <= 100 ? taxPercent / 100 : undefined;
     const imagePath = textValue(row, ["image_path", "image", "image_url"]);
     const categoryId = textValue(row, ["category_id", "categoryId"]);
     const brand = textValue(row, ["brand", "brand_name", "manufacturer"]);
@@ -267,7 +271,7 @@ export function createTotalToolsPosReadAdapter(
           }]
         : undefined,
       pricing: price !== undefined
-        ? [{ currency, listPrice: price, taxInclusive: undefined }]
+        ? [{ currency, listPrice: price, taxInclusive: false, taxRate }]
         : undefined,
       // The POS exposes is_service / is_rental instead of product_type.
       // Never offer a normal retail Add-to-Cart action for these records.
@@ -481,7 +485,7 @@ export function createTotalToolsPosReadAdapter(
       }
       return {
         ...result,
-        data: [inventoryFromProduct(context, row, query.productId, query.branchId)],
+        data: [inventoryFromProduct(context, query.branchId && responseBranchId !== query.branchId ? {} : row, query.productId, query.branchId)],
       };
     },
 

@@ -24,7 +24,7 @@ guard("provider identity comes from server configuration", /SMARTCOMMERCE_BUSINE
 guard("product lookup uses fixed internal origin", /https:\/\/smartcommerce\.internal\/api\/platform\/products\//);
 guard("product lookup dispatches in-process", /handlePlatformRestRequest\(platformRequest,\s*platformService\)/);
 guard("provider product status is revalidated", /product\.active\s*===\s*false[\s\S]*?product\.purchasable\s*===\s*false/);
-guard("provider price is recalculated server-side", /retailPrice\(product\)[\s\S]*?unitPrice:\s*price\.amount/);
+guard("provider price is recalculated server-side", /retailPrice\(product,\s*true\)[\s\S]*?unitPrice:\s*price\.amount/);
 guard("mixed currency carts are rejected", /currency\s*&&\s*currency\s*!==\s*price\.currency[\s\S]*?MIXED_CURRENCY_CART/);
 guard("guest quotes are short lived", /const\s+QUOTE_TTL_MS\s*=\s*10\s*\*\s*60\s*\*\s*1000/);
 guard("payment is not falsely marked available", /paymentAvailable:\s*false/);
