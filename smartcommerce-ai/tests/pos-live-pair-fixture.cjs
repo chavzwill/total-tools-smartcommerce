@@ -85,6 +85,14 @@ async function setPrice(productId, price) {
   process.stdout.write(JSON.stringify({ id, price: amount }));
 }
 
+async function setBranchTier(branchId, percent) {
+  await ensureReady();
+  const id=Number(branchId), tier=Number(percent);
+  if(!Number.isSafeInteger(id)||id<=0||!Number.isFinite(tier)||tier<0||tier>100)throw new Error("Invalid set-branch-tier arguments");
+  await db.execute({sql:"UPDATE branches SET price_tier_percent=? WHERE id=?",args:[tier,id]});
+  process.stdout.write(JSON.stringify({id,tier}));
+}
+
 async function inspect(productId, externalOrderId) {
   await ensureReady();
   const id = Number(productId);
@@ -113,6 +121,7 @@ const task =
   command === 'seed' ? seed() :
   command === 'set-price' ? setPrice(args[0], args[1]) :
   command === 'inspect' ? inspect(args[0], args[1]) :
+  command === 'set-branch-tier' ? setBranchTier(args[0], args[1]) :
   Promise.reject(new Error('Expected seed, set-price, or inspect command'));
 
 task.then(() => process.exit(0)).catch((error) => {

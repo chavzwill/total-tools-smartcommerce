@@ -270,8 +270,8 @@ export function createTotalToolsPosReadAdapter(
             source: "external",
           }]
         : undefined,
-      pricing: price !== undefined
-        ? [{ currency, listPrice: price, taxInclusive: false, taxRate }]
+      pricing: price !== undefined && (!expectedBranchId || returnedBranchId === expectedBranchId)
+        ? [{ currency, listPrice: price, taxInclusive: false, taxRate, ...(expectedBranchId ? { metadata: { branchId: expectedBranchId } } : {}) }]
         : undefined,
       // The POS exposes is_service / is_rental instead of product_type.
       // Never offer a normal retail Add-to-Cart action for these records.
@@ -408,8 +408,8 @@ export function createTotalToolsPosReadAdapter(
       return { ...result, data: pageFromRows(items, result.data) };
     },
 
-    async getProductById(context, productId: PlatformEntityId) {
-      const direct = await request<unknown>(context, `/api/products/${encodeURIComponent(productId)}`);
+    async getProductById(context, productId: PlatformEntityId, branchId?: PlatformEntityId) {
+      const direct = await request<unknown>(context, `/api/products/${encodeURIComponent(productId)}`, { branch_id: branchId });
       if (direct.success) {
         const envelope = asRecord(direct.data);
         const row = asRecord(envelope?.product) ||
@@ -425,7 +425,14 @@ export function createTotalToolsPosReadAdapter(
             requestId: context.requestId,
           };
         }
-        const product = mapProduct(context, row);
+        if (branchId && textValue(row, ["branch_id", "branchId"]) !== branchId) {
+          return {
+            success: false,
+            error: { code: "PRODUCT_BRANCH_UNVERIFIED", message: "POS did not confirm pricing for the requested branch." },
+            requestId: context.requestId,
+          };
+        }
+        const product = mapProduct(context, row, branchId);
         if (product) return { ...direct, data: product };
         return {
           success: false,
@@ -437,7 +444,7 @@ export function createTotalToolsPosReadAdapter(
       // Do not turn a POS authorization, rate-limit or network failure into a
       // second fuzzy search. Only a genuine not-found can use the exact-ID
       // compatibility lookup below.
-      if (direct.error.code !== "TOTAL_TOOLS_POS_HTTP_404") return direct;
+      if (branchId || direct.error.code !== "TOTAL_TOOLS_POS_HTTP_404") return direct;
       const fallback = await request<unknown>(context, "/api/products", { search: productId });
       if (!fallback.success) return fallback;
       const row = rowsFromPayload(fallback.data).find((candidate) =>

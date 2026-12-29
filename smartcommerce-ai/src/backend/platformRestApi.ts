@@ -185,7 +185,7 @@ export async function handlePlatformRestRequest(
 
   if (segments[0] === "platform" && segments[1] === "products" && segments[2]) {
     if (method === "GET") {
-      return json(await service.getProductById(request, segments[2]));
+      return json(await service.getProductById(request, segments[2], url.searchParams.get("branchId") || undefined));
     }
     if (method === "PUT") {
       return json(
