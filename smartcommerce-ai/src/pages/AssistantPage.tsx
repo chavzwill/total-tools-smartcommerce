@@ -1,15 +1,16 @@
 import { Bot, PackageSearch, Send, Sparkles, Wrench } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Container from "../components/shared/Container";
 import mascot from "../assets/brand/mascot-illustrated.jpeg";
 import {
-  advisorPrompts,
   getAdvisorResponse,
   type AdvisorProductAvailability,
   type AdvisorUiResult,
 } from "../lib/advisor";
 import { routeHref } from "../lib/router";
-import { isShoppingBranch, setShoppingBranch } from "../lib/shoppingBranch";
+import { getShoppingBranch, isShoppingBranch, setShoppingBranch, SHOPPING_BRANCH_CHANGED_EVENT } from "../lib/shoppingBranch";
+import { createLatestTask } from "../lib/latestTask";
+import { retailPrice } from "../server/commerce/quotePricing";
 import type { CommerceProduct } from "../platform";
 import type { AssistantConversationTurn, AssistantRecommendationEvidence } from "../backend";
 
@@ -38,12 +39,8 @@ function formatMoney(value: number, currency: string) {
 }
 
 function productPrice(product: CommerceProduct) {
-  for (const pricing of product.pricing || []) {
-    const value = pricing.salePrice ?? pricing.listPrice ?? pricing.commercialPrice;
-    if (value === undefined) continue;
-    return formatMoney(value, pricing.currency || "JMD");
-  }
-  return "Price confirmed in product details";
+  const pricing = retailPrice(product);
+  return pricing ? formatMoney(pricing.amount, pricing.currency) : "Price not verified";
 }
 
 function rentalRateFacts(rental: AdvisorUiResult["rentals"][number]) {
@@ -110,7 +107,7 @@ function availabilitySummary(snapshot?: AdvisorProductAvailability) {
     };
   }
 
-  const record = snapshot.records.find((item) => String(item.branchId || "") === snapshot.branchId) || snapshot.records[0];
+  const record = snapshot.records.find((item) => String(item.branchId || "") === snapshot.branchId);
   if (!record) {
     return {
       title: `${branch}: no inventory status returned`,
@@ -164,7 +161,7 @@ function availabilitySummary(snapshot?: AdvisorProductAvailability) {
 
 function providerConfirmedOutOfStock(snapshot?: AdvisorProductAvailability) {
   if (!snapshot || snapshot.lookupStatus !== "confirmed") return false;
-  const record = snapshot.records.find((item) => String(item.branchId || "") === snapshot.branchId) || snapshot.records[0];
+  const record = snapshot.records.find((item) => String(item.branchId || "") === snapshot.branchId);
   if (!record) return false;
   if (record.metadata?.liveVerified === false || record.metadata?.source === "preview_catalogue") return false;
   return record.status === "out_of_stock";
@@ -213,38 +210,81 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
 
-  const submitPrompt = async (nextPrompt: string) => {
+  const latest = useRef(createLatestTask());
+  const historyRef = useRef<AssistantConversationTurn[]>([]);
+  const lastTask = useRef<{ text: string; context: AssistantConversationTurn[] } | null>(null);
+  const handledInitial = useRef<string | undefined>(undefined);
+  const [branch, setBranch] = useState(() => getShoppingBranch());
+
+  const submitPrompt = useCallback(async (nextPrompt: string, context = historyRef.current.slice(-6)) => {
     const clean = nextPrompt.trim();
     if (!clean) return;
+    const isCurrent = latest.current.begin();
+    lastTask.current = { text: clean, context };
     setStatus("loading");
     setError("");
-    const context = history.slice(-6);
-    const result = await getAdvisorResponse(clean, context);
-
-    if (!result.success) {
+    setResponse(null);
+    try {
+      const result = await getAdvisorResponse(clean, context);
+      if (!isCurrent()) return;
+      if (!result.success) {
+        setStatus("error");
+        setError(result.error.message);
+        return;
+      }
+      const next = [
+        ...context,
+        { role: "user", content: clean },
+        { role: "assistant", content: result.data.summary },
+      ].slice(-6) as AssistantConversationTurn[];
+      historyRef.current = next;
+      setHistory(next);
+      setStatus("idle");
+      setResponse(result.data);
+    } catch {
+      if (!isCurrent()) return;
       setStatus("error");
-      setError(result.error.message);
-      return;
+      setError("The connected provider could not complete the request. Try again.");
     }
+  }, []);
 
+  const resetConversation = () => {
+    latest.current.invalidate();
+    lastTask.current = null;
+    setPrompt("");
+    historyRef.current = [];
+    setHistory([]);
+    setResponse(null);
+    setError("");
     setStatus("idle");
-    setResponse(result.data);
-    setHistory((current) => [
-      ...current,
-      { role: "user", content: clean },
-      { role: "assistant", content: result.data.summary },
-    ].slice(-6) as AssistantConversationTurn[]);
   };
 
   const switchBranchAndRefresh = (branchName: string) => {
     if (!isShoppingBranch(branchName) || branchName === "Online") return;
     setShoppingBranch(branchName);
-    void submitPrompt(prompt);
   };
 
   useEffect(() => {
-    if (initialPrompt.trim()) void submitPrompt(initialPrompt);
-  }, [initialPrompt]);
+    const refresh = (event: Event) => {
+      const next = (event as CustomEvent<{ branch?: unknown }>).detail?.branch;
+      if (!isShoppingBranch(next)) return;
+      setBranch(next);
+      const task = lastTask.current;
+      if (task) void submitPrompt(task.text, task.context);
+    };
+    window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(SHOPPING_BRANCH_CHANGED_EVENT, refresh);
+  }, [submitPrompt]);
+
+  useEffect(() => {
+    if (initialPrompt === handledInitial.current) return;
+    handledInitial.current = initialPrompt;
+    if (!initialPrompt.trim()) return;
+    setPrompt(initialPrompt);
+    historyRef.current = [];
+    setHistory([]);
+    void submitPrompt(initialPrompt, []);
+  }, [initialPrompt, submitPrompt]);
 
   return (
     <div className="demo-page sc-assistant-next">
@@ -265,33 +305,13 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
             <p>Describe the job, the problem, the size, the power requirement, or what you are trying to achieve.</p>
           </div>
           <div className="sc-assistant-next__prompts">
-            {prompts.map((item, index) => (
-              <button
-                type="button"
-                key={item}
-                onClick={() => {
-                  const next = advisorPrompts[index] || item;
-                  setPrompt(next);
-                  setHistory([]);
-                  void getAdvisorResponse(next, []).then((result) => {
-                    if (!result.success) {
-                      setStatus("error");
-                      setError(result.error.message);
-                      return;
-                    }
-                    setStatus("idle");
-                    setResponse(result.data);
-                    setHistory([
-                      { role: "user", content: next },
-                      { role: "assistant", content: result.data.summary },
-                    ]);
-                  });
-                  setStatus("loading");
-                  setError("");
-                }}
-              >
-                {item}
-              </button>
+            {prompts.map((item) => (
+              <button type="button" key={item} onClick={() => {
+                setPrompt(item);
+                historyRef.current = [];
+                setHistory([]);
+                void submitPrompt(item, []);
+              }}>{item}</button>
             ))}
           </div>
           <a className="sc-assistant-next__photo" href={routeHref("/product-match")}><PackageSearch size={17} /> Identify something from a photo</a>
@@ -305,13 +325,14 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
               void submitPrompt(prompt);
             }}
           >
-            <label htmlFor="smartcommerce-assistant-input">What are you trying to do?</label>
+            <div className="sc-task-heading"><label htmlFor="smartcommerce-assistant-input">What are you trying to do?</label><button type="button" onClick={resetConversation}>New task</button></div>
             <div>
               <input
                 id="smartcommerce-assistant-input"
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
                 placeholder="Eg. I need a generator for a 3 bedroom house"
+                maxLength={2200}
               />
               <button disabled={status === "loading" || !prompt.trim()}>
                 <Send size={18} /> {status === "loading" ? "Working…" : "Ask"}
@@ -319,10 +340,12 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
             </div>
           </form>
 
+          <div className="sc-task-context" aria-live="polite"><span>Shopping from <strong>{branch}</strong></span>{lastTask.current && <span>Current request: {lastTask.current.text}</span>}</div>
+          {history.length > 2 ? <details className="sc-task-history"><summary>Previous context</summary><ol>{history.slice(0, -2).filter((turn) => turn.role === "user").map((turn, index) => <li key={index}>{turn.content}</li>)}</ol></details> : null}
           <article className={`sc-assistant-next__answer ${status === "error" ? "is-error" : ""}`} aria-live="polite">
             <header><Bot size={21} /><span>{status === "loading" ? "Checking connected options" : "SmartCommerce recommendation"}</span></header>
             {status === "loading" ? <div className="sc-assistant-next__loading"><span /><span /><span /></div> : null}
-            {status === "error" ? <><h2>SmartCommerce could not complete that request.</h2><p>{error}</p></> : null}
+            {status === "error" ? <><h2>SmartCommerce could not complete that request.</h2><p>{error}</p><button type="button" onClick={() => { const task = lastTask.current; if (task) void submitPrompt(task.text, task.context); }}>Try again</button></> : null}
             {status !== "error" && status !== "loading" ? (
               response ? <><h2>{response.summary}</h2>{!response.products.length && !response.rentals.length ? <p>No connected product or rental result was returned. Try adding a specification, size, use case, or date.</p> : null}</> : <><h2>Start with the job, not the catalogue.</h2><p>SmartCommerce will return actionable connected options here instead of a generic text-only answer.</p></>
             ) : null}
@@ -367,7 +390,7 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
                         <ProductAvailability snapshot={availability} onSwitchBranch={switchBranchAndRefresh} />
                         <RecommendationEvidence evidence={evidence} />
                         <div className="sc-assistant-product__actions">
-                          {product.purchasable ? (
+                          {product.purchasable && retailPrice(product, true) ? (
                             outOfStockAtSelectedBranch
                               ? <button type="button" disabled>Out of stock at {availability?.branchName || "selected branch"}</button>
                               : <button type="button" onClick={() => onAdd(String(product.id), 1)}>Add to cart</button>

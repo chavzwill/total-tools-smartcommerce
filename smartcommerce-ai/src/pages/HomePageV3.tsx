@@ -1,8 +1,6 @@
 import { Droplets, Flame, Hammer, Package, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import HeroExperienceV3 from "../components/HeroExperienceV3";
 import DealStage from "../components/home/DealStage";
-import PrimaryActions from "../components/home/PrimaryActions";
-import IntentDiscovery from "../components/home/IntentDiscovery";
 import CommerceSections from "../components/home/CommerceSections";
 import Container from "../components/shared/Container";
 import { getCategories } from "../data/products";
@@ -38,8 +36,6 @@ export default function HomePageV3(props: Props) {
     <div className="v3-home">
       <HeroExperienceV3 />
       <DealStage />
-      <PrimaryActions />
-      <IntentDiscovery />
       <section className="v3-category-section v3-category-section--compact" aria-labelledby="v3-categories-title">
         <Container size="wide">
           <div className="v3-section-heading v3-section-heading--compact">

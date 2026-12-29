@@ -1,0 +1,54 @@
+/* Isolated, task-led homepage. Uses existing Total Tools brand roles. No auto-rotating content. */
+.sc-intent-home { background: #eef3ee; color: var(--tt-charcoal); padding: clamp(18px, 3.2vw, 46px) 0; }
+.sc-intent-home__frame { width: min(100% - 48px, 1424px); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, .78fr); gap: 0; border: 1px solid #d8e2d9; border-radius: 22px; overflow: hidden; background: #fff; }
+.sc-intent-home__workspace { padding: clamp(26px, 4.1vw, 64px); min-width: 0; }
+.sc-intent-home h1 { font-size: clamp(48px, 6vw, 88px); font-weight: 850; line-height: .98; letter-spacing: -.057em; margin: 0 0 18px; }
+.sc-intent-home h1 em { font-style: normal; color: var(--tt-green); }
+.sc-intent-home__intro { font-size: clamp(16px, 1.3vw, 19px); color: #46594c; line-height: 1.5; max-width: 36rem; margin: 0 0 25px; }
+.sc-intent-console { border: 1px solid #c9d8cb; border-radius: 14px; background: #f6f9f6; }
+.sc-intent-console__modes { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #dce5dc; padding: 6px; }
+.sc-intent-console__modes button { background: transparent; color: #415548; font-weight: 720; border: 0; border-radius: 8px; display: flex; align-items: center; gap: 8px; padding: 9px 12px; min-height: 44px; font-size: 14px; line-height: 1.2; text-align: left; }
+.sc-intent-console__modes button[aria-pressed="true"] { background: var(--tt-green); color: white; }
+.sc-intent-console form { padding: 12px; }
+.sc-intent-console input:not([hidden]) { width: 100%; background: #fff; border: 1px solid #c6d7c9; border-radius: 8px; min-height: 58px; padding: 14px; font-size: 16px; color: #18211c; }
+.sc-intent-console__actions { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; }
+.sc-intent-console__actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 750; padding: 10px 13px; border-radius: 8px; border: 1px solid transparent; min-height: 48px; font-size: 14px; }
+.sc-intent-console__photo { background: transparent; color: #075537; border-color: #c9d8cb !important; }
+.sc-intent-console__photo:hover { background: #e5efe5; }
+.sc-intent-console__submit { background: #f5c928; color: #172419; }
+.sc-intent-console__submit:hover { background: #e8ba1b; }
+.sc-intent-console__examples { display: flex; gap: 5px 9px; flex-wrap: wrap; align-items: center; border-top: 1px solid #dce5dc; padding: 4px 12px 10px; }
+.sc-intent-console__examples > span { color: #52665a; font-size: 13px; }
+.sc-intent-console__examples button { color: #075537; font-size: 13px; font-weight: 650; min-height: 44px; background: transparent; border: 0; padding: 3px 4px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.sc-intent-home__context { margin: 14px 0 0; color: #53655a; font-size: 13px; line-height: 1.5; }
+.sc-intent-home__visual { position: relative; overflow: hidden; background: #183e2b; min-height: 100%; display: flex; justify-content: end; flex-direction: column; isolation: isolate; }
+.sc-intent-home__visual img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; object-position: center; z-index: -2; }
+.sc-intent-home__visual::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg,rgba(12,35,23,.92),rgba(12,35,23,0) 68%); z-index: -1; }
+.sc-intent-home__visual-caption { padding: clamp(20px, 3vw, 44px); color: white; display: grid; gap: 6px; align-content: end; }
+.sc-intent-home__visual-caption strong { font-size: clamp(26px, 3vw, 44px); letter-spacing: -.04em; line-height: 1.05; }
+.sc-intent-home__visual-caption span { font-size: 15px; line-height: 1.4; color: #ecf5ee; }
+.sc-intent-home__paths { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5,minmax(0, 1fr)); border-top: 1px solid #d8e2d9; }
+.sc-intent-home__paths a { display: flex; align-items: center; gap: 10px; color: var(--tt-green); border-right: 1px solid #d8e2d9; padding: 16px 14px; min-height: 90px; min-width: 0; }
+.sc-intent-home__paths a:last-child { border-right: 0; }
+.sc-intent-home__paths a:hover { background: #eef5ee; }
+.sc-intent-home__paths a:focus-visible { outline-offset: -4px; }
+.sc-intent-home__paths a > svg { flex-shrink: 0; }
+.sc-intent-home__paths a span { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.sc-intent-home__paths strong { font-size: 15px; color: #14271a; }
+.sc-intent-home__paths small { font-size: 12px; line-height: 1.35; color: #52665a; }
+@media (max-width: 1050px) { .sc-intent-home__frame { grid-template-columns: 1fr minmax(0,.65fr); } .sc-intent-home__paths a { padding: 12px; gap: 8px; } .sc-intent-home__path-arrow { display: none; } }
+@media (max-width: 760px) {
+  .sc-intent-home__frame { width: calc(100% - 24px); grid-template-columns: 1fr; border-radius: 15px; }
+  .sc-intent-home__workspace { padding: 24px 16px; }
+  .sc-intent-home h1 { font-size: clamp(43px, 12vw, 62px); margin-bottom: 14px; }
+  .sc-intent-home__intro { font-size: 16px; margin-bottom: 18px; }
+  .sc-intent-home__visual { min-height: 165px; order: 2; }
+  .sc-intent-home__visual-caption { padding: 16px; }
+  .sc-intent-home__visual-caption strong { font-size: 26px; }
+  .sc-intent-home__paths { grid-template-columns: repeat(2,minmax(0,1fr)); order: 1; }
+  .sc-intent-home__paths a { border-bottom: 1px solid #d8e2d9; min-height: 76px; padding: 12px; }
+  .sc-intent-home__paths a:nth-child(even) { border-right: 0; }
+  .sc-intent-home__parts { grid-column: 1 / -1; }
+  .sc-intent-home__paths small { font-size: 12px; }
+}
+@media (max-width: 360px) { .sc-intent-console__actions { flex-direction: column-reverse; align-items: stretch; gap: 6px; } .sc-intent-console__modes button { font-size: 12px; padding: 8px; } }

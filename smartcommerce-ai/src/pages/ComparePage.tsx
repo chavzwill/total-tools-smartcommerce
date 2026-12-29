@@ -1,4 +1,4 @@
-import { Scale, ShoppingCart, X } from "lucide-react";
+import { Scale, ArrowRight, X } from "lucide-react";
 import Container from "../components/shared/Container";
 import { getProducts } from "../data/products";
 import { getCommerceDataMode } from "../data/providerMode";
@@ -11,7 +11,7 @@ type Props = {
   onAdd: (id: string) => void;
 };
 
-export default function ComparePage({ compared, onCompare, onAdd }: Props) {
+export default function ComparePage({ compared, onCompare }: Props) {
   const products = getProducts().filter((product) => compared.includes(product.id));
   const connected = getCommerceDataMode() === "connected";
   const specKeys = Array.from(new Set(products.flatMap((product) => Object.keys(product.specs || {})))).slice(0, 10);
@@ -55,7 +55,7 @@ export default function ComparePage({ compared, onCompare, onAdd }: Props) {
                 {specKeys.map((key) => <tr key={key}><th scope="row">{key}</th>{products.map((product) => <td key={product.id}>{product.specs?.[key] || "—"}</td>)}</tr>)}
                 <tr>
                   <th scope="row">Action</th>
-                  {products.map((product) => <td key={product.id}><button type="button" className="demo-add-button" onClick={() => onAdd(product.id)}><ShoppingCart size={16} /> Add to Cart</button></td>)}
+                  {products.map((product) => <td key={product.id}><a className="demo-add-button" href={routeHref(`/product/${product.id}`)}>Verify price &amp; stock <ArrowRight size={16} /></a></td>)}
                 </tr>
               </tbody>
             </table>

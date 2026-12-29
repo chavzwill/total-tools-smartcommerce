@@ -17,6 +17,7 @@ import logo from "../../assets/brand/total-tools-logo-transparent.png";
 import { getCategories } from "../../data/products";
 import { slugify } from "../../lib/format";
 import { getRoute, go, routeHref } from "../../lib/router";
+import { commerceIntentHref } from "../../lib/commerceIntent";
 import {
   CUSTOMER_ACCOUNT_CHANGED_EVENT,
   getCustomerAccount,
@@ -56,7 +57,6 @@ const exploreLinks = [
   { title: "Photo match", description: "Find an item when you do not know its name", href: "/product-match", icon: Camera },
 ] as const;
 
-const matchTerms = ["match this", "find this", "picture", "photo", "image search", "what is this", "do you have this"];
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function customerLabel(customer: CustomerAccount | null) {
@@ -198,18 +198,16 @@ export default function Header() {
     event.preventDefault();
     const value = search.trim();
     const normalized = value.toLowerCase();
-    const branchQuery = branch === "Online" ? "" : `&branch=${encodeURIComponent(branch)}`;
-    if (!value) return go(branch === "Online" ? "/products" : `/products?branch=${encodeURIComponent(branch)}`);
-    if (matchTerms.some((term) => normalized.includes(term))) return go("/product-match");
-    if (/\b(part|parts|spare|spares|replacement)\b/.test(normalized)) return go(`/parts?q=${encodeURIComponent(value)}${branchQuery}`);
-    if (normalized.includes("repair")) return go(`/repairs?equipment=${encodeURIComponent(value)}`);
-    if (normalized.includes("rental") || normalized.startsWith("rent ")) return go(`/rentals?q=${encodeURIComponent(value)}${branchQuery}`);
-    go(`/search?q=${encodeURIComponent(value)}${branchQuery}`);
+    // Preserve the existing governed parts-finder entry from global search.
+    // The homepage catalogue mode remains explicitly catalogue-only.
+    if (/\b(part|parts|spare|spares|replacement)\b/.test(normalized)) {
+      return go(branchAwareHref(`/parts?q=${encodeURIComponent(value)}`, branch));
+    }
+    go(commerceIntentHref("catalogue", value, branch));
   }
 
   function askAI() {
-    const prompt = search.trim() || `Help me find the right tool or equipment${branch === "Online" ? "" : ` from ${branch}`}`;
-    go(`/assistant?prompt=${encodeURIComponent(prompt)}`);
+    go(commerceIntentHref("guided", search, branch));
   }
 
   const closeLauncher = () => { setLauncherOpen(false); launcherTriggerRef.current?.focus(); };
@@ -264,7 +262,7 @@ export default function Header() {
         <form className="v2-global-command" role="search" onSubmit={submitSearch}>
           <Search size={21} aria-hidden="true" />
           <label className="tt-sr-only" htmlFor="v2-global-search">Search Total Tools</label>
-          <input id="v2-global-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${branch === "Online" ? "products, models, categories, or jobs" : `${branch} stock, models, categories, or jobs`}…`} autoComplete="off" />
+          <input id="v2-global-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${branch === "Online" ? "products, models, categories, or SKUs" : `${branch} stock, models, categories, or SKUs`}…`} autoComplete="off" />
           <button type="button" title="Find from a photo" aria-label="Find a product from a photo" onClick={() => go("/product-match")} className={`v2-photo-match${path === "/product-match" ? " is-active" : ""}`}><Camera size={18} aria-hidden="true" /><span>Photo</span></button>
           <button className="v2-search-submit" type="submit">Search</button>
           <button className={path === "/assistant" ? "v2-ai-submit is-active" : "v2-ai-submit"} type="button" onClick={askAI}><Sparkles size={17} aria-hidden="true" /><span>Ask AI</span></button>

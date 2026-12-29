@@ -200,7 +200,7 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
       : !currentScope || priceLookupStatus !== "confirmed" || !verifiedPrice || verifiedPrice.amount <= 0
         ? "Price unavailable"
         : purchaseBlockReason(availability, branch, quantity)
-    : undefined;
+    : "Live price unavailable";
   const displayPrice = connected
     ? currentScope ? providerPriceText(providerProduct, priceLookupStatus, availability.branchId) : providerProduct ? "Checking price…" : providerPriceText(undefined, priceLookupStatus)
     : product.price > 0

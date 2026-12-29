@@ -567,3 +567,10 @@
 @media (prefers-reduced-motion: reduce) {
   .sc-assistant-next__loading span { animation: none; opacity: .6; }
 }
+
+/* Task continuity: visible context, explicit restart, and recovery. */
+.sc-task-heading { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.sc-task-heading button, .sc-assistant-next__answer.is-error button { min-height: 44px; background: #fff; color: #075537; border: 1px solid #c7d8ca; border-radius: 8px; font-size: 14px; font-weight: 700; padding: 8px 14px; }
+.sc-task-context { display: grid; gap: 6px; color: #364b3d; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.sc-task-history { color: #364b3d; font-size: 14px; padding: 10px 0; }
+.sc-task-history summary { min-height: 44px; cursor: pointer; font-weight: 650; }
