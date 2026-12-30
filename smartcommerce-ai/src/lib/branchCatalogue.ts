@@ -123,6 +123,8 @@ function toProduct(
     purchasable: product.purchasable,
     purchaseBlockedReason: purchaseBlockedReason(product, records, branchId, branchName),
     rentable: product.rentable,
+    repairable: product.repairable,
+    equipmentImage: product.images?.[0]?.url || null,
     description: product.description || "",
     specs: {
       ...(product.brand ? { Brand: product.brand } : {}),

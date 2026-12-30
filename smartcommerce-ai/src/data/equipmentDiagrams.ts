@@ -4,8 +4,12 @@
  * mappings. Never use a generic illustration to establish a physical location.
  */
 export type EquipmentDiagram = {
-  modelKey: string;
+  modelKey?: string;
+  /** Exact provider product identifier, including service-only models without a parts graph. */
+  productId?: string;
   image: string;
+  /** Complete machine rendering of the same exact model/variant, when supplied. */
+  assembledImage?: string;
   sourceTitle: string;
   sourceUrl: string;
   hotspots: readonly { assembly: string; x: number; y: number }[];

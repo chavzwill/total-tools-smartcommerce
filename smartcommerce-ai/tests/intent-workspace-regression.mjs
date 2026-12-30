@@ -127,6 +127,10 @@ assert.equal(universalFamilies.find(f=>f.name==="Generators").products.length,1)
 assert.equal(buildEquipmentFamilies([ordinary,generator,{...nonRentalGenerator,specs:{"Equipment family":"Generators"}}],[],[]).find(f=>f.name==="Generators").products.length,2);
 assert.equal(buildEquipmentFamilies([ordinary],[],[]).length,0);
 assert.equal(isEquipmentProduct(ordinary),false);
+const repairOnly={...ordinary,id:"repair-only",repairable:true};
+assert.equal(isEquipmentProduct(repairOnly),true);
+assert.equal(buildEquipmentFamilies([repairOnly],[],[])[0].products[0].id,repairOnly.id);
+assert.equal(isEquipmentProduct({...partProduct,repairable:true}),false);
 console.log("Equipment family grouping, exact rental/fitment relationships, ordinary-material exclusion, discovery, and contextual handoffs passed.");
 const {rentalDateRecord}=await import(await moduleUrl("../src/lib/equipmentWorkspace.ts"));
 const rentalIdentity={...linked,branchId:"branch-a"};

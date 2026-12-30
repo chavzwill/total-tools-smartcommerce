@@ -16,6 +16,9 @@ export type Product = {
   purchasable?: boolean;
   purchaseBlockedReason?: string;
   rentable?: boolean;
+  repairable?: boolean;
+  /** Actual provider image; null means none (generic catalogue fallback is not equipment evidence). */
+  equipmentImage?: string|null;
   description: string;
   specs: Record<string, string>;
 };

@@ -1,0 +1,36 @@
+/* The assembled and separated representations coexist in a persistent stage.
+   The transition is reversible and is disabled for reduced-motion users. */
+.sc-equipment-visual{margin:0!important;min-width:0;width:100%;overflow:hidden;border-radius:11px;background:#f1f5f3}
+.sc-equipment-visual__stage{position:relative;width:100%;height:clamp(230px,29vw,400px);overflow:hidden;isolation:isolate;background:#edf3ef}
+.sc-equipment-visual.is-compact .sc-equipment-visual__stage{height:clamp(200px,18vw,244px)}
+.sc-equipment-visual__layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transition:opacity .36s ease,transform .55s cubic-bezier(.2,.75,.25,1);opacity:1;transform:scale(1)}
+.sc-equipment-visual__layer img{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;margin:0!important;padding:0!important;mix-blend-mode:multiply}
+.sc-equipment-visual__assembled{pointer-events:none}
+.sc-equipment-visual.is-revealed .sc-equipment-visual__assembled{opacity:0;transform:scale(.84)}
+.sc-equipment-visual__exploded{opacity:0;transform:scale(.73);visibility:hidden;pointer-events:none}
+.sc-equipment-visual__exploded.is-visible{opacity:1;transform:scale(1);visibility:visible;pointer-events:auto}
+.sc-equipment-visual__diagram{position:relative;width:100%;aspect-ratio:2/1;max-height:100%;display:grid;place-items:center}
+.sc-equipment-visual__diagram img{object-fit:fill!important}
+.sc-equipment-visual__atlas{width:auto;height:100%;aspect-ratio:3/2;max-width:100%;max-height:100%;background-repeat:no-repeat;background-size:200% 200%;mix-blend-mode:multiply}
+.sc-equipment-visual__empty{display:grid;gap:8px;place-items:center;text-align:center;padding:14px;color:#587267;font-size:14px}
+.sc-equipment-visual__assembly-map{position:absolute;inset:0;display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;padding:14px;overflow:auto;animation:sc-assembly-reveal .38s ease both}
+.sc-equipment-visual__assembly-map button{display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #b7cdc1;background:#fff;color:#143e30;border-radius:8px;min-height:56px;text-align:left}
+.sc-equipment-visual__assembly-map button[aria-pressed=true]{background:#dceee5;border-color:#075c42}
+.sc-equipment-visual__assembly-map button>span{display:grid;gap:4px}.sc-equipment-visual__assembly-map small{color:#526b60;font-size:12px}
+.sc-equipment-visual__assembly-map button:not(:disabled){cursor:pointer}
+.sc-equipment-visual figcaption{padding:9px 12px;color:#435e51;font-size:13px;line-height:1.4;margin:0}
+.sc-equipment-visual figcaption:empty{display:none}
+.sc-equipment-visual figcaption a{color:#075c42;text-decoration:underline}
+.sc-equipment-visual__service-note{position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:center;padding:7px 10px;background:#fff;color:#075c42;font-size:13px;font-weight:650;border:1px solid #c9d9d0;border-radius:6px}
+.sc-equipment-visual__pin{position:absolute!important;z-index:3;width:37px!important;height:37px!important;font-size:15px!important;transform:translate(-50%,-50%)!important}
+@keyframes sc-assembly-reveal{from{opacity:0;transform:scale(.93)}to{opacity:1;transform:scale(1)}}
+@media(max-width:760px){.sc-equipment-visual__stage{height:clamp(180px,50vw,260px)}.sc-equipment-visual.is-compact .sc-equipment-visual__stage{height:clamp(175px,47vw,225px)}.sc-equipment-visual__pin{width:32px!important;height:32px!important;font-size:13px!important}}
+@media(prefers-reduced-motion:reduce){.sc-equipment-visual__layer{transition:none}.sc-equipment-visual__assembly-map{animation:none}}
+
+.sc-equipment-visual__pin{display:grid;place-items:center;border:2px solid #fff;border-radius:50%;background:#075c42;color:#fff;font-weight:800;box-shadow:0 2px 7px #0003;cursor:pointer}
+.sc-equipment-visual__pin[aria-pressed=true]{background:#e6c25b;color:#15382b;outline:2px solid #075c42}
+.sc-equipment-visual__pin .eq-hotspot-label{position:absolute;top:100%;display:none;background:#19382d;color:#fff;font-size:12px;padding:5px 8px;border-radius:4px;white-space:nowrap;z-index:2}
+.sc-equipment-visual__pin:is(:hover,:focus-visible,[aria-pressed=true]) .eq-hotspot-label{display:block}
+.sc-equipment-visual__stage{container-type:size}
+.sc-equipment-visual__diagram{--diagram-ratio:2;width:min(100cqw,calc(100cqh * var(--diagram-ratio)));height:auto;max-height:100%;aspect-ratio:var(--diagram-ratio)}
+.sc-equipment-visual__atlas{width:min(100cqw,calc(100cqh * 1.5));height:auto;aspect-ratio:3/2;max-height:100%}

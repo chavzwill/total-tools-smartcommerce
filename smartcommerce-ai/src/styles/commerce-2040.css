@@ -50,9 +50,9 @@
 .sc-future-stage-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px 15px;min-height:42px;padding:8px 16px;color:var(--sc-workspace-muted);font-size:13px;font-weight:620;line-height:1.35}
 .sc-future-stage-info>span+span{padding-left:14px;border-left:1px solid #b5cbc0}
 .sc-future-stage-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-top:1px solid #cdded5;margin-top:auto;background:white}
-.sc-future-stage-actions>a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:13px 5px;min-height:67px;color:#075c42;font-size:14px;font-weight:740;text-align:center}
-.sc-future-stage-actions>a+a{border-left:1px solid #d6e4dc}
-.sc-future-stage-actions>a:hover{background:#e5f2eb}
+.sc-future-stage-actions>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:13px 5px;min-height:67px;color:#075c42;font-size:14px;font-weight:740;text-align:center}
+.sc-future-stage-actions>button+a{border-left:1px solid #d6e4dc}
+.sc-future-stage-actions>button:hover{background:#e5f2eb}
 .sc-future-family-list{display:flex;gap:6px;flex-wrap:wrap}
 .sc-future-family-list button{border:1px solid #b6ccbf;border-radius:7px;padding:8px 12px;min-height:40px;background:transparent;color:#304b40;font-size:14px;line-height:1.2;font-weight:650;cursor:pointer}
 .sc-future-family-list button[aria-pressed=true]{border-color:#075c42;background:#075c42;color:#fff}
@@ -68,7 +68,7 @@
 .sc2040-shell .sc-voice-trigger--mobile{display:none;flex-direction:column;justify-content:center;align-items:center;gap:4px;min-width:0;min-height:58px;border:0;border-radius:10px;padding:5px 3px;background:#075c42;color:white;font-size:11px;font-weight:760;cursor:pointer}
 .sc2040-shell .sc-voice-trigger--mobile.is-active{background:#244b3b}
 .sc2040-shell .sc-voice-panel{bottom:20px;top:auto;max-height:min(640px,calc(100dvh - 110px));border-radius:15px;border-color:#b9cfc3;z-index:1240}
-.sc2040-shell :is(.sc-voice-trigger,.sc-future-stage-actions a,.sc-future-family-list button):focus-visible{outline:3px solid #117454;outline-offset:3px}
+.sc2040-shell :is(.sc-voice-trigger,.sc-future-stage-actions button,.sc-future-family-list button):focus-visible{outline:3px solid #117454;outline-offset:3px}
 @media(max-width:1000px){.sc2040-shell .sc-future-grid>.sc-adaptive__intro,.sc2040-shell .sc-machine-launch.sc-future-machine{padding:17px}.sc-future-grid{gap:12px}.sc-future-grid .sc-adaptive__modes button small{display:none}.sc-future-stage-title>strong{font-size:19px}}
 @media(max-width:760px){
  .sc2040-shell .sc-future-workspace{padding:18px 14px 18px}
@@ -87,7 +87,7 @@
  .sc-future-machine .sc-machine-launch__head h2{font-size:21px}.sc-future-machine .sc-machine-launch__head a{font-size:13px}
  .sc-future-stage-info{padding:8px 12px;font-size:13px;gap:6px 10px}
  .sc-future-stage-info>span+span{padding-left:9px}
- .sc-future-stage-actions>a{font-size:13px;min-height:66px}
+ .sc-future-stage-actions>button{font-size:13px;min-height:66px}
  .sc-future-family-list button{font-size:13px}
  .sc2040-shell .sc-mobile-commerce-nav{padding-inline:5px!important}
  .sc2040-shell .sc-mobile-commerce-nav a{font-size:11px!important;border-radius:10px!important;min-height:58px!important}
@@ -96,7 +96,7 @@
  .sc2040-shell .tt-guided-launcher{font-size:12px;padding:7px 10px;}
  .sc2040-shell .sc-future-workspace .sc-adaptive__fields :is(input,select,textarea){min-width:0}
 }
-@media(max-width:365px){.sc-future-intro h1{font-size:29px}.sc2040-shell .sc-future-grid>.sc-adaptive__intro,.sc2040-shell .sc-machine-launch.sc-future-machine{padding:12px}.sc-future-stage-actions>a{font-size:12px}}
+@media(max-width:365px){.sc-future-intro h1{font-size:29px}.sc2040-shell .sc-future-grid>.sc-adaptive__intro,.sc2040-shell .sc-machine-launch.sc-future-machine{padding:12px}.sc-future-stage-actions>button{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.sc-future-grid .sc-adaptive__modes button{transition:none}}
 /* Keep the workspace readable while the companion stays connected. */
 .sc-voice-window-actions{display:flex;align-items:center;gap:3px;flex:none}
@@ -144,3 +144,11 @@
 @media(max-width:640px){.sc2040-shell .sc-future-intro .sc-voice-trigger--home{width:100%!important;max-width:none!important;justify-self:stretch}}
 .sc2040-shell .sc-future-stage-image{position:relative}
 .sc2040-shell .sc-future-stage-image>img{position:absolute!important;inset:0!important;min-height:0!important;min-width:0!important;margin:0!important}
+
+.sc-future-stage > .sc-equipment-visual{margin:8px 12px 0!important;width:calc(100% - 24px)}
+.sc-future-stage-actions>button{border:0;border-radius:0;background:white;cursor:pointer;min-width:0}
+.sc-future-stage-actions>button[aria-pressed=true]{background:#e0eee6;box-shadow:inset 0 -3px #075c42}
+.sc-future-stage-next{display:grid;padding:0 14px;border-top:1px solid #d6e4dc}
+.sc-future-stage-next a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:9px 0;font-size:14px;font-weight:650;color:#075c42}
+.sc-future-stage-next a+a{border-top:1px solid #d6e4dc}
+.sc-future-stage-next .sc-future-stage-continue{font-weight:750}

@@ -35,7 +35,7 @@ function openEquipment(query:string) {
   const families=buildEquipmentFamilies(products,offersService("rentals")?getRentals():[],models);
   const {matches}=matchVoiceChoice(query,families.map(f=>({label:f.name,value:f})));
   if(matches.length===1){
-    go(equipmentHref({family:matches[0].value.name},matches[0].value.products.length?"buy":matches[0].value.models.length?"parts":"rent"));
+    go(equipmentHref({family:matches[0].value.name},"buy"));
     return `Opening ${matches[0].label}. You can switch between the available actions.`;
   }
   const params=new URLSearchParams({q:query});go("/equipment?"+params);

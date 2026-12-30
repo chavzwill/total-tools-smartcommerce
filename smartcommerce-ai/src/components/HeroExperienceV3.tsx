@@ -5,8 +5,8 @@ import { getRentals } from "../data/rentals";
 import { getCommerceDataMode } from "../data/providerMode";
 import { referenceFitmentCatalog } from "../data/partsReferenceCatalog";
 import { buildPartsFitmentIndex } from "../lib/partsFitment";
-import { buildEquipmentFamilies, equipmentFamiliesMatching, equipmentHref } from "../lib/equipmentWorkspace";
-import explodedPreview from "../assets/editorial/chainsaw-exploded-preview.webp";
+import { buildEquipmentFamilies, equipmentFamiliesMatching, equipmentHref, type EquipmentMode } from "../lib/equipmentWorkspace";
+import EquipmentVisual from "./equipment/EquipmentVisual";
 import { stageCommercePhoto } from "../lib/commerceIntent";
 import { entryError, serviceEntryHref, type CustomerTask, type EntryFields } from "../lib/serviceEntry";
 import { offersService, type OptionalService } from "../lib/storefrontServices";
@@ -38,6 +38,7 @@ const machineMode = {shop:"buy",rent:"rent",repair:"repair",parts:"parts"} as co
 export default function HeroExperienceV3() {
   const [task,setTask]=useState<CustomerTask>("shop");
   const [focusedFamily,setFocusedFamily]=useState("");
+  const [stageMode,setStageMode]=useState<EquipmentMode>("buy");
   const [drafts,setDrafts]=useState<Partial<Record<CustomerTask,EntryFields>>>({});
   const [branch,setBranch]=useState<ShoppingBranch>(()=>getShoppingBranch());
   const [error,setError]=useState("");
@@ -58,6 +59,7 @@ export default function HeroExperienceV3() {
   const equipmentMatches=equipmentFamiliesMatching(equipment,task==="repair"?[fields.equipment,fields.model].filter(Boolean).join(" "):fields.query||"")
     .sort((a,b)=>Number(Boolean(b.models.length))-Number(Boolean(a.models.length))||Number(Boolean(b.image))-Number(Boolean(a.image))||b.products.length-a.products.length).slice(0,8);
   const focused=equipmentMatches.find(f=>f.name===focusedFamily)||equipmentMatches[0];
+  const focusedModel=focused?.models.length===1&&!focused.products.length&&!focused.rentals.length?focused.models[0]:undefined;
   const activeMode=equipmentTask?machineMode[task]:"buy";
   const quickQuery=fields.query?.trim().toLowerCase()||"";
   const quickMatches=task==="shop"&&quickQuery.length>1?getProducts().filter(p=>quickQuery.split(/\s+/).every(t=>(p.name+" "+p.sku+" "+p.category).toLowerCase().includes(t))).slice(0,3):[];
@@ -112,13 +114,18 @@ export default function HeroExperienceV3() {
     </div>
     <section className="sc-machine-launch sc-future-machine" aria-labelledby="sc-machine-launch-title">
       <div className="sc-machine-launch__head"><div><h2 id="sc-machine-launch-title">Equipment workspace</h2><p>Select a machine, then choose what to do with it.</p></div><a href={routeHref(equipmentHref({family:""},activeMode))}>All equipment</a></div>
-      {focused?<><div className="sc-future-family-list" aria-label="Select equipment family">{equipmentMatches.map(f=><button type="button" key={f.name} aria-pressed={focused.name===f.name} onClick={()=>setFocusedFamily(f.name)}>{f.name}</button>)}</div><div className="sc-future-stage">
+      {focused?<><div className="sc-future-family-list" aria-label="Select equipment family">{equipmentMatches.map(f=><button type="button" key={f.name} aria-pressed={focused.name===f.name} onClick={()=>{setFocusedFamily(f.name);setStageMode("buy");}}>{f.name}</button>)}</div><div className="sc-future-stage">
         <div className="sc-future-stage-top"><strong>{focused.name}</strong><span>{getCommerceDataMode()==="preview"?"Sample catalogue":"Catalogue"}</span></div>
-        <div className="sc-future-stage-image">{focused.image?<img src={focused.image} alt={focused.name} />:getCommerceDataMode()==="preview"&&focused.name.toLowerCase()==="chainsaws"?<img src={explodedPreview} alt="Illustrative exploded chainsaw"/>:<PackageSearch size={66} strokeWidth={1.1} aria-hidden="true"/>}</div>
+        <EquipmentVisual family={focused.name} name={focused.name} mode={stageMode} photo={focused.image} model={focusedModel} compact representativePhoto onAssembly={focusedModel?assembly=>go(equipmentHref({family:focused.name,modelKey:focusedModel.key,assembly},stageMode)):undefined}/>
         <div className="sc-future-stage-info"><span>{focused.products.length?focused.products.length+" purchase model"+(focused.products.length===1?"":"s"):focused.models.length?focused.models.length+" fitment reference"+(focused.models.length===1?"":"s"):"Equipment family"}</span>{focused.models.length>0&&<span>{focused.models.reduce((n,m)=>n+m.parts.length,0)} mapped parts</span>}{focused.rentals.length>0&&<span>{focused.rentals.length} rental option{focused.rentals.length===1?"":"s"}</span>}</div>
         <nav className="sc-future-stage-actions" aria-label={"Actions for "+focused.name}>
-          {enabled.filter(t=>t.id==="shop"||t.id==="rent"||t.id==="repair"||t.id==="parts").map(({id,label,Icon})=><a key={id} href={routeHref(equipmentHref({family:focused.name},machineMode[id as keyof typeof machineMode]))}><Icon size={21} aria-hidden="true"/><span>{id==="shop"?"Purchase":id==="parts"?"Parts":label}</span></a>)}
+          {enabled.filter(t=>t.id==="shop"||t.id==="rent"||t.id==="repair"||t.id==="parts").map(({id,label,Icon})=><button type="button" key={id} aria-pressed={stageMode===machineMode[id as keyof typeof machineMode]} onClick={()=>setStageMode(machineMode[id as keyof typeof machineMode])}><Icon size={21} aria-hidden="true"/><span>{id==="shop"?"Purchase":id==="parts"?"Parts":label}</span></button>)}
         </nav>
+        <div className="sc-future-stage-next" aria-live="polite">
+          {stageMode==="buy"&&focused.products.filter(p=>p.purchasable!==false).slice(0,2).map(p=><a key={p.id} href={routeHref(equipmentHref({family:focused.name,productId:p.id},"buy"))}>{p.name}<ChevronRight size={17}/></a>)}
+          {stageMode==="rent"&&focused.rentals.slice(0,2).map(r=><a key={r.id} href={routeHref(equipmentHref({family:focused.name,rentalId:r.id},"rent"))}>{r.name}<ChevronRight size={17}/></a>)}
+          <a className="sc-future-stage-continue" href={routeHref(equipmentHref({family:focused.name,modelKey:focusedModel?.key},stageMode))}>{stageMode==="buy"?"View purchase options":stageMode==="rent"?"View rental options":stageMode==="parts"?"Explore parts":"Identify the problem"}<ArrowRight size={17}/></a>
+        </div>
       </div></>:<p className="sc-adaptive__empty">No matching equipment. <a href={routeHref("/equipment")}>Browse the equipment catalogue</a>.</p>}
     </section></div>
   </section>;

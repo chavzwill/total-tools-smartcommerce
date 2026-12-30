@@ -170,6 +170,8 @@ const mapPlatformProduct = (
   rating: 0,
   reviews: 0,
   rentable: product.rentable,
+    repairable: product.repairable,
+    equipmentImage: product.images?.[0]?.url || null,
   description: product.description || "",
   specs: Object.fromEntries(
     Object.entries(product.attributes || {}).map(([key, value]) => [

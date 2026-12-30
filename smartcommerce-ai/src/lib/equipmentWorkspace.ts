@@ -6,7 +6,7 @@ const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, 
 const explicit = (specs: Record<string,string>, keys: string[]) =>
   Object.entries(specs || {}).find(([key,value])=>keys.includes(normalize(key))&&String(value).trim())?.[1]?.trim() || "";
 export type EquipmentMode = "buy"|"rent"|"parts"|"repair";
-export type EquipmentSelection = { family: string; productId?: string; modelKey?: string; rentalId?: string };
+export type EquipmentSelection = { family: string; productId?: string; modelKey?: string; rentalId?: string; assembly?:string };
 export type EquipmentFamily = { name: string; products: Product[]; rentals: RentalItem[]; models: EquipmentModelFitment[]; image?: string };
 export function getEquipmentFamily(product: Product) {
   return explicit(product.specs,["equipment type","machine type","equipment family","machine family"]) || product.category || "Products";
@@ -26,7 +26,7 @@ export function buildEquipmentFamilies(products: Product[], rentals: RentalItem[
   const rentedProductIds=new Set(rentals.map(r=>r.productId).filter(Boolean));
   products.filter(p=>!partIds.has(p.id)&&(modeled.has(p.id)||rentedProductIds.has(p.id)||isEquipmentProduct(p))).forEach(p=>{
     const family=ensure(modeled.get(p.id)||getEquipmentFamily(p));
-    family.products.push(p); if(p.image&&!family.image)family.image=p.image;
+    family.products.push(p); const image=p.equipmentImage===null?undefined:p.equipmentImage||p.image; if(image&&!family.image)family.image=image;
   });
   rentals.forEach(r=>{
     // A product-linked asset joins its declared product family, never by a fuzzy name.
@@ -36,7 +36,7 @@ export function buildEquipmentFamilies(products: Product[], rentals: RentalItem[
   });
   models.forEach(m=>{
     const family=ensure(m.equipmentType); family.models.push(m);
-    if(!family.image)family.image=m.machineProducts.find(p=>p.image)?.image;
+    if(!family.image)family.image=m.machineProducts.map(p=>p.equipmentImage===null?undefined:p.equipmentImage||p.image).find(Boolean);
   });
   return [...families.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
@@ -54,6 +54,7 @@ export function equipmentHref(selection:EquipmentSelection, mode?:EquipmentMode)
   if(selection.modelKey)query.set("model",selection.modelKey);
   if(selection.rentalId)query.set("asset",selection.rentalId);
   if(mode)query.set("mode",mode);
+  if(selection.assembly&&selection.modelKey&&(mode==="parts"||mode==="repair"))query.set("assembly",selection.assembly);
   return "/equipment"+(query.size?"?"+query.toString():"");
 }
 export function exactModelForProduct(models:EquipmentModelFitment[], productId:string) {
@@ -75,7 +76,7 @@ export function machineAssistantPrompt(machine:string,mode:EquipmentMode,assembl
 export function isEquipmentProduct(product: Product) {
   const specs=product.specs||{};
   const part=Boolean(explicit(specs,["oem part number","manufacturer part number","part number","compatible models","compatible model","fits models","fits model"])) || /\b(parts?|spares?|replacement|component)\b/i.test(explicit(specs,["item type","product type","record type","catalog type"])+" "+product.category);
-  return !part&&(Boolean(product.rentable)||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
+  return !part&&(Boolean(product.rentable)||product.repairable===true||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
 }
 
 /** Discovery only, never a model/asset compatibility relationship. */
