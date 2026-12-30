@@ -18,6 +18,8 @@ import { entryError } from "../lib/serviceEntry";
 import type { Branch, InventoryAvailability } from "../platform";
 import type { Product, RentalItem } from "../types";
 import { company } from "../styles/theme";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
+import { describeVoiceChoices, matchVoiceChoice, type VoiceChoice } from "../lib/voiceCommands";
 import "../styles/equipment-workspace.css";
 
 const api=createApiClient();
@@ -199,6 +201,73 @@ export default function EquipmentWorkspace(){
     const params=new URLSearchParams(q);if(query&&!family)params.set("q",query);
     window.history.replaceState(null,"",window.location.pathname+window.location.search+"#"+path+(params.size?"?"+params:""));
   },[family?.name,familyName,productId,modelKey,rentalId,mode,query]);
+  // Typed and spoken commands use the same governed catalogue and the same state setters as touch and mouse.
+  useVoiceWorkspace({
+    path:"/equipment",
+    key:[family?.name||"",productId,modelKey,rentalId,mode,assembly,part?.partNumber||"",branch].join("|"),
+    help:family?"Try list models, switch to purchase, switch to rent, switch to parts, list assemblies, select assembly, list parts, select part by OEM number, or describe symptoms. Say stop listening to end voice.":"Say list equipment, select family followed by its name, or search equipment followed by a model.",
+    prompt:question=>machineAssistantPrompt(machine,mode,assembly,question,part?.name,part?.partNumber),
+    handle:command=>{
+      const familyChoices=families.map(f=>({label:f.name,value:f}));
+      const modelChoices:VoiceChoice<{product?:Product;model?:EquipmentModelFitment}>[]=[
+        ...(family?.products||[]).map(p=>({label:p.name,aliases:[p.sku],value:{product:p}})),
+        ...(family?.models||[]).filter(m=>!m.machineProducts.length||m.machineProducts.length>1).map(m=>({label:modelName(m),aliases:[m.model,m.brand+" "+m.model],value:{model:m}})),
+      ];
+      const assemblyChoices=selectedModel?getAssemblies(selectedModel).map(a=>({label:a.name,value:a.name})):[];
+      const partChoices=(selectedModel?.parts||[]).filter(p=>Boolean(assembly)&&p.assembly===assembly).map(p=>({label:p.name+" (OEM "+p.partNumber+")",aliases:[p.name,p.partNumber],value:p}));
+      const rentalChoices=rentalOptions.map(r=>({label:r.name,value:r}));
+      function choose<T>(query:string,choices:VoiceChoice<T>[],apply:(choice:T)=>string) {
+        const {matches}=matchVoiceChoice(query,choices);
+        if(matches.length!==1)return {text:matches.length?"That matches more than one option. "+describeVoiceChoices(matches,"matches")+" Say the exact name or model number.":"No exact or unique match in this view. "+describeVoiceChoices(choices,"options")};
+        return {text:apply(matches[0].value)};
+      }
+      if(command.kind==="mode"){
+        if(!modeAllowed(command.mode))return {text:"This retailer does not offer that service."};
+        setMode(command.mode);
+        return {text:`Showing ${command.mode==="buy"?"purchase":command.mode} options${family?" for "+machine:""}. ${!family?"Select an equipment family first.":command.mode==="parts"||command.mode==="repair"?"Say list assemblies to explore this machine.":""}`};
+      }
+      if(command.kind==="search"&&command.target==="equipment"){
+        const match=matchVoiceChoice(command.query,familyChoices).matches;
+        if(match.length===1){selectFamily(match[0].value.name);return {text:"Opened "+match[0].label+". Say list models."};}
+        selectFamily("");setQuery(command.query);return {text:"Searching equipment for "+command.query+". Say list equipment to hear results."};
+      }
+      if(command.kind==="list"){
+        if(load==="loading")return {text:"The connected equipment catalogue is loading. Ask again when it is ready."};
+        if(command.target==="family"||(!family&&command.target==="result"))return {text:describeVoiceChoices(matches.map(f=>({label:f.name,value:f})),"equipment families")};
+        if(!family)return {text:"Select an equipment family first."};
+        if(command.target==="model"||command.target==="product"||command.target==="result")return {text:describeVoiceChoices(modelChoices,"models")};
+        if(command.target==="rental")return {text:offersService("rentals")?describeVoiceChoices(rentalChoices,"rental assets")+(exactRentals.length?"":" Related assets are not confirmed to be the same model."):"This retailer does not offer rentals."};
+        if(command.target==="assembly")return {text:describeVoiceChoices(assemblyChoices,"mapped assemblies")};
+        if(command.target==="part")return {text:assembly?describeVoiceChoices(partChoices,"mapped components"):"Select an assembly first. "+describeVoiceChoices(assemblyChoices,"assemblies")};
+      }
+      if(command.kind==="select"){
+        if(command.target==="family"||(!family&&command.target==="result"))return choose(command.query,familyChoices,f=>{selectFamily(f.name);return "Opened "+f.name+". Say list models or choose an action.";});
+        if(!family)return {text:"Choose an equipment family first."};
+        if(command.target==="model"||command.target==="product"||command.target==="result")return choose(command.query,modelChoices,c=>{if(c.product){selectProduct(c.product);return "Selected "+c.product.name+".";}if(c.model){selectModel(c.model);return "Selected "+modelName(c.model)+".";}return "No model selected.";});
+        if(command.target==="rental")return offersService("rentals")?choose(command.query,rentalChoices,r=>{selectRental(r);setMode("rent");return "Selected rental asset "+r.name+". Availability and dates still need verification.";}):{text:"This retailer does not offer rentals."};
+        if(command.target==="assembly")return choose(command.query,assemblyChoices,name=>{if(mode!=="parts"&&mode!=="repair")setMode("parts");setAssembly(name);setPart(undefined);return "Selected "+name+". Say list parts to hear the mapped components.";});
+        if(command.target==="part"){
+          if(!assembly)return {text:"Select an assembly first."};
+          return choose(command.query,partChoices,p=>{setPart(p);if(mode!=="parts"&&mode!=="repair")setMode("parts");return p.name+", OEM "+p.partNumber+(p.product?". Catalogue match; open the part to verify price and availability.":". Reference only; provider stock is not verified.");});
+        }
+      }
+      if(command.kind==="rental-dates"||command.kind==="fulfilment"){
+        if(!modeAllowed("rent"))return {text:"This retailer does not offer rentals."};
+        if(!family)return {text:"Select equipment before setting rental dates or fulfilment."};
+        if(command.kind==="rental-dates"){
+          if(!command.start||!command.end||entryError("rent",{start:command.start,end:command.end}))return {text:"Say both valid dates with a year, and ensure the end is not before the start. For example set rental dates January 2 2027 to January 5 2027."};
+          setStart(command.start);setEnd(command.end);setDateError("");setMode("rent");
+          return {text:"Rental draft dates "+command.start+" to "+command.end+". These dates require live verification."};
+        }
+        setFulfilment(command.value);setMode("rent");return {text:"Rental draft set to "+command.value+". No reservation has been made."};
+      }
+      if(command.kind==="symptoms"){
+        if(!modeAllowed("repair"))return {text:"This retailer does not offer repairs."};
+        if(!family)return {text:"Choose the equipment before describing its symptoms."};
+        setMode("repair");setIssue(command.text.slice(0,500));return {text:"I added those symptoms to your repair draft. Nothing has been submitted."};
+      }
+    },
+  });
   if(!family)return <div className="eq-workspace"><header className="eq-directory-head"><div><a className="eq-back" href={routeHref("/")}><ArrowLeft size={16}/> Home</a><h1>Find your equipment.</h1><p>Choose a machine to see purchase options, parts{offersService("rentals")?", rentals":""}{offersService("repairs")?" and repairs":""}.</p></div><div className="eq-directory-search"><Search size={22}/><input aria-label="Search equipment" placeholder="Machine, model or SKU" value={query} onChange={e=>setQuery(e.target.value)}/></div></header>{!connected&&<p className="eq-preview">Design preview · Sample catalogue and reference models. Prices, stock and reservations are not live.</p>}{load==="loading"?<p role="status">Loading connected equipment catalogue…</p>:load==="error"?<p role="alert">The connected catalogue could not be loaded. Reference models may still be explored.</p>:null}<div className="eq-families">{matches.map(f=><button key={f.name} type="button" className="eq-family-card" onClick={()=>selectFamily(f.name)}><div className="eq-family-visual">{f.image?<img src={f.image} alt="" loading="lazy"/>:<PackageSearch size={56}/>}</div><div><strong>{f.name}</strong><small>{f.products.length} catalogue items{f.models.length?` · ${f.models.length} fitment models`:""}{f.rentals.length?` · ${f.rentals.length} rentals`:""}</small><ArrowRight size={20}/></div></button>)}</div>{!matches.length&&load!=="loading"&&<p>No matching equipment found. <a href={routeHref("/parts")}>Search the model and part finder.</a></p>}</div>;
 
   const partMode=mode==="parts"||mode==="repair";

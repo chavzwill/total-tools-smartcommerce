@@ -14,6 +14,7 @@ import "../../styles/assistant-experience.css";
 import "../../styles/product-match-experience.css";
 import "../../styles/accessibility-responsive.css";
 import "../../styles/guided-mode.css";
+import { VoiceProvider, VoicePanel } from "../voice/VoiceExperience";
 import GuidedMode from "../guidance/GuidedMode";
 import CommerceToast from "./CommerceToast";
 import Footer from "./Footer";
@@ -32,7 +33,7 @@ type PageShellProps = {
 export default function PageShell({ children, home = false, workspace = false }: PageShellProps) {
   const compact = home || workspace;
   return (
-    <div className={`tt-app-shell sc2040-shell${home ? " sc2040-home-shell" : ""}`}>
+    <VoiceProvider><div className={`tt-app-shell sc2040-shell${home ? " sc2040-home-shell" : ""}`}>
       <a className="tt-skip-link" href="#main-content">Skip to main content</a>
       {!compact && <UtilityBar />}
       <Header home={compact} />
@@ -43,6 +44,7 @@ export default function PageShell({ children, home = false, workspace = false }:
       <MobileCommerceNav />
       <CommerceToast />
       <GuidedMode />
-    </div>
+      <VoicePanel />
+    </div></VoiceProvider>
   );
 }

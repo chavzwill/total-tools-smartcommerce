@@ -2,11 +2,12 @@ import { CheckCircle2, Heart, MapPin, Minus, Plus, ShoppingCart, Star } from "lu
 import { useEffect, useState } from "react";
 import { createApiClient } from "../apiClient";
 import Container from "../components/shared/Container";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
 import { getProductById } from "../data/products";
 import { getCommerceDataMode } from "../data/providerMode";
 import { equipmentHref,getEquipmentFamily,isEquipmentProduct } from "../lib/equipmentWorkspace";
 import { offersService } from "../lib/storefrontServices";
-import { routeHref } from "../lib/router";
+import { go, getRoute, routeHref } from "../lib/router";
 import {
   SHOPPING_BRANCH_CHANGED_EVENT,
   getShoppingBranch,
@@ -188,6 +189,31 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
 
     return () => { active = false; };
   }, [branch, connected, product?.id]);
+
+  useVoiceWorkspace({
+    path:getRoute().path,
+    key:[id,branch,priceLookupStatus,availability.lookupStatus,availability.branchId||""].join("|"),
+    help:"Try read specifications, what is the price, is it available, or switch to parts, repair or rental for supported equipment.",
+    prompt:question=>`Selected product: ${product?.name||id}, SKU ${product?.sku||"not supplied"}. Selected shopping branch: ${branch}. Customer question: ${question}. Do not assume stock, compatibility or price.`,
+    handle:command=>{
+      if(!product)return {text:"This product could not be found."};
+      if(command.kind==="mode"&&command.mode!=="buy"){
+        if(!isEquipmentProduct(product))return {text:"No equipment-specific workspace is declared for this product."};
+        if(command.mode==="rent"&&!offersService("rentals")||command.mode==="repair"&&!offersService("repairs"))return {text:"This retailer does not offer that service."};
+        go(equipmentHref({family:getEquipmentFamily(product),productId:product.id},command.mode));return {text:"Opening "+command.mode+" for "+product.name+"."};
+      }
+      if(command.kind==="question"){
+        const q=command.text.toLowerCase();
+        if(/^(?:read|show|list|tell me) (?:the )?(?:product )?(?:specifications|specs|details)$/.test(q)){
+          const specs=Object.entries(product.specs).slice(0,8).map(([k,v])=>k+": "+v).join(". ");
+          return {text:(connected?"Catalogue specifications: ":"Sample catalogue specifications: ")+ (specs||"No specifications supplied.")};
+        }
+        const sameScope=String(providerProduct?.id)===String(product.id)&&(branch==="Online"?!availability.branchName:availability.branchName?.toLowerCase()===branch.toLowerCase());
+        if(/^(?:what is the price|what's the price|how much(?: is it| does it cost)?|price)$/.test(q))return {text:connected&&sameScope&&priceLookupStatus==="confirmed"?providerPriceText(providerProduct,priceLookupStatus,availability.branchId):"Live price has not been verified for this product."};
+        if(/^(?:is it available|where is it available|check stock|check availability|stock)$/.test(q))return {text:connected&&sameScope&&availability.lookupStatus==="confirmed"?availabilityText(availability,branch):"Live stock has not been verified. Select a branch to check availability."};
+      }
+    },
+  });
 
   if (!product) return <div className="demo-empty"><h1>Product not found</h1><a href={routeHref("/products")}>Return to products</a></div>;
 

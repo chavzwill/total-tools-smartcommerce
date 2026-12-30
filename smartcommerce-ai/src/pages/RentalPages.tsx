@@ -15,6 +15,9 @@ import {
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import RentalTile from "../components/demo/RentalTile";
 import Container from "../components/shared/Container";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
+import { describeVoiceChoices, matchVoiceChoice } from "../lib/voiceCommands";
+import { entryError } from "../lib/serviceEntry";
 import { getRentalById, getRentals } from "../data/rentals";
 import { money } from "../lib/format";
 import { go, routeHref } from "../lib/router";
@@ -292,6 +295,35 @@ export function RentalsPage() {
 
     return sorted;
   }, [queryState, rentals]);
+
+  useVoiceWorkspace({
+    path:"/rentals",
+    key:[queryState.search,queryState.branch,queryState.startDate,queryState.endDate,queryState.fulfillment,...filtered.map(r=>r.id)].join("|"),
+    help:"Try rent a pressure washer, list rentals, select rental followed by its exact name, set rental dates January 2 2027 to January 5 2027, or choose pickup or delivery.",
+    prompt:question=>`Rental catalogue search: ${queryState.search}. Rental dates: ${queryState.startDate} to ${queryState.endDate}. Customer question: ${question}. Do not assume availability or confirm a reservation.`,
+    handle:command=>{
+      if(command.kind==="search"&&command.target==="rentals"){setSearchInput(command.query);setQueryState(prev=>({...prev,search:command.query}));return {text:"Searching rentals for "+command.query+". Say list rentals."};}
+      if((command.kind==="list"||command.kind==="select")&&["rental","model","result"].includes(command.target)){
+        if(isLoading)return {text:"The rental catalogue is loading. Try again when the results appear."};
+        const choices=filtered.map(r=>({label:r.name,value:r}));
+        if(command.kind==="list")return {text:describeVoiceChoices(choices,"rental assets")+" Availability and dates still need provider verification."};
+        const found=matchVoiceChoice(command.query,choices).matches;
+        if(found.length!==1)return {text:found.length?"Multiple rental assets match. "+describeVoiceChoices(found,"matches"):"No exact or unique rental match. Say list rentals."};
+        const params=new URLSearchParams();
+        if(queryState.startDate)params.set("start",queryState.startDate);if(queryState.endDate)params.set("end",queryState.endDate);if(queryState.branch)params.set("branch",queryState.branch);if(queryState.fulfillment!=="unspecified")params.set("fulfillment",queryState.fulfillment);
+        go("/rental/"+encodeURIComponent(found[0].value.id)+(params.size?"?"+params:""));return {text:"Opening "+found[0].label+". Review the equipment and dates; nothing has been reserved."};
+      }
+      if(command.kind==="rental-dates"){
+        if(!command.start||!command.end||entryError("rent",{start:command.start,end:command.end}))return {text:"Say both valid dates with an explicit year, in pickup to return order."};
+        setDraftContext(prev=>({...prev,startDate:command.start,endDate:command.end}));setQueryState(prev=>({...prev,startDate:command.start,endDate:command.end}));setContextError("");
+        return {text:"Rental draft dates "+command.start+" to "+command.end+". Availability still needs verification."};
+      }
+      if(command.kind==="fulfilment"){
+        setDraftContext(prev=>({...prev,fulfillment:command.value}));setQueryState(prev=>({...prev,fulfillment:command.value}));
+        return {text:"Rental draft set to "+command.value+". No reservation has been made."};
+      }
+    },
+  });
 
   const compareItems = useMemo(
     () => queryState.compare.map((id) => rentals.find((item) => item.id === id)).filter(Boolean) as RentalItem[],

@@ -1,11 +1,13 @@
 import { BatteryCharging, CalendarDays, CheckCircle2, HardHat, Loader2, MapPin, PackagePlus, Sparkles, Truck } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import Container from "../components/shared/Container";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
+import { entryError } from "../lib/serviceEntry";
 import { getCommerceDataMode } from "../data/providerMode";
 import { createRentalReservationWithPlatform, getRentalById } from "../data/rentals";
 import { getCustomerAccount } from "../lib/customerAccount";
 import { money } from "../lib/format";
-import { go, routeHref } from "../lib/router";
+import { go, getRoute, routeHref } from "../lib/router";
 import { trackCustomerRental } from "../services/customerRentalsClient";
 import { company } from "../styles/theme";
 import type { RentalAddOn } from "../types";
@@ -119,6 +121,23 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useVoiceWorkspace({
+    path:getRoute().path,
+    key:[id,reservation.startDate,reservation.endDate,reservation.branch,reservation.fulfillment].join("|"),
+    help:"Try set rental dates January 2 2027 to January 5 2027, choose pickup, choose delivery, or ask about this rental. Submit your reservation yourself after review.",
+    prompt:question=>`Selected rental asset: ${foundRental?.name||id}. Dates: ${reservation.startDate} to ${reservation.endDate}. Location: ${reservation.branch||"unselected"}. Customer question: ${question}. Verify rental availability and rates with provider before reservation.`,
+    handle:command=>{
+      if(!foundRental)return {text:"The rental asset is unavailable."};
+      if(extensionOf)return {text:"Please review rental extension details using the normal controls."};
+      if(command.kind==="rental-dates"){
+        if(!command.start||!command.end||entryError("rent",{start:command.start,end:command.end}))return {text:"Say both valid dates with an explicit year, in pickup to return order."};
+        setReservation(prev=>({...prev,startDate:command.start,endDate:command.end}));setError("");
+        return {text:"Updated the rental draft to "+command.start+" through "+command.end+". Nothing has been reserved."};
+      }
+      if(command.kind==="fulfilment"){setReservation(prev=>({...prev,fulfillment:command.value}));setError("");return {text:"Rental draft set to "+command.value+". Review before requesting the rental."};}
+    },
+  });
 
   if (!foundRental) return <div className="demo-empty"><h1>Rental not found</h1><a href={routeHref("/rentals")}>Return to rental fleet</a></div>;
   const rental = foundRental;

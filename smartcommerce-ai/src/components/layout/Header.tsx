@@ -35,6 +35,7 @@ import {
   type ShoppingBranch,
 } from "../../lib/shoppingBranch";
 import Container from "../shared/Container";
+import { VoiceTrigger } from "../voice/VoiceExperience";
 import { storefrontRouteEnabled } from "../../lib/storefrontServices";
 
 const GUEST_CART_KEY = "smartcommerce_guest_cart_v1";
@@ -252,6 +253,7 @@ export default function Header({ home = false }: { home?: boolean }) {
         </nav>
 
         <div className="v2-header__actions" aria-label="Customer actions">
+          <VoiceTrigger />
           {home && <button ref={launcherTriggerRef} className="v2-quick-find sc2040-explore" type="button" onClick={() => setLauncherOpen(true)} title="Explore" aria-label="Explore SmartCommerce" aria-expanded={launcherOpen} aria-haspopup="dialog" aria-controls="v2-explore-dialog"><Compass size={18} aria-hidden="true" /><span>Explore</span></button>}
           <button type="button" onClick={() => go("/account")} title={customer ? "Open account" : "Sign in or create account"} aria-label={customer ? `Open ${accountLabel}'s account` : "Open account, sign in or create an account"} className={path === "/account" ? "v2-account-action is-active" : "v2-account-action"}>
             <UserRound size={19} aria-hidden="true" /><span>{accountLabel}</span>
