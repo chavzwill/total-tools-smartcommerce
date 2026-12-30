@@ -10,7 +10,10 @@ import {
   type ShoppingBranch,
 } from "./lib/shoppingBranch";
 import HomePageV3 from "./pages/HomePageV3";
+import { storefrontRouteEnabled } from "./lib/storefrontServices";
 
+const EquipmentWorkspace = lazy(() => import("./pages/EquipmentWorkspace"));
+const SpatialProjectStudio = lazy(() => import("./components/SpatialProjectStudio"));
 const AssistantPage = lazy(() => import("./pages/AssistantPage"));
 const CourierAccountPage = lazy(() => import("./pages/CourierAccountPage"));
 const CourierPortalPage = lazy(() => import("./pages/CourierPortalPage"));
@@ -175,7 +178,10 @@ export default function App() {
 
   const branchRouteKey = route.query.get("branch") || "Online";
   let page = <HomePageV3 {...actions} />;
-  if (path === "/products") page = <ProductsPage key={`products:${branchRouteKey}`} actions={actions} />;
+  if (!storefrontRouteEnabled(path)) page = <section className="sc-provider-empty" style={{maxWidth:720,margin:"48px auto",padding:24}}><h1>Service not offered by this storefront</h1><p>Browse products or return home to see available services.</p><a href="#/">Return to available services</a></section>;
+  else if (path === "/equipment") page = <EquipmentWorkspace />;
+  else if (path === "/project-studio") page = <SpatialProjectStudio />;
+  else if (path === "/products") page = <ProductsPage key={`products:${branchRouteKey}`} actions={actions} />;
   else if (path === "/parts") page = <PartsFinderPage key={`parts:${branchRouteKey}`} actions={actions} />;
   else if (path === "/categories") page = <CategoriesPage />;
   else if (path.startsWith("/category/")) page = <CategoryPage key={`category:${path}:${branchRouteKey}`} slug={path.split("/")[2]} subcategory={route.query.get("sub") || undefined} actions={actions} />;
@@ -201,5 +207,5 @@ export default function App() {
   else if (path === "/repair-confirmation") page = <ConfirmationPage type="repair" reference={route.query.get("ref") || undefined} status={route.query.get("status") || undefined} />;
   else if (path === "/commercial-confirmation") page = <ConfirmationPage type="commercial" reference={route.query.get("ref") || undefined} status={route.query.get("status") || undefined} />;
 
-  return <PageShell home={path === "/"} workspace={path === "/assistant"}><Suspense fallback={<RouteFallback />}>{page}</Suspense></PageShell>;
+  return <PageShell home={path === "/"} workspace={path === "/assistant" || path === "/project-studio" || path === "/equipment"}><Suspense fallback={<RouteFallback />}>{page}</Suspense></PageShell>;
 }

@@ -1,3 +1,4 @@
+import { offersService } from "../../lib/storefrontServices";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleHelp, MousePointer2, Search, Sparkles, X } from "lucide-react";
 import { go } from "../../lib/router";
@@ -44,15 +45,16 @@ const flows: GuideFlow[] = [
       {
         id: "product-search",
         title: "Use the main search",
-        instruction: "Click the search field, then type the product, model, category, or job you are looking for.",
-        target: { selector: "#v2-global-search" },
+        instruction: "Open the product catalogue to search or browse products.",
+        target: { text: "Shop", selector: ".v2-header__nav a" },
         advanceOnClick: true,
       },
       {
         id: "product-submit",
         title: "Run the search",
-        instruction: "Click Search to see matching products. You can then filter and open the product you want.",
-        target: { selector: ".v2-search-submit" },
+        instruction: "Search or browse in the product catalogue.",
+        route: "/products",
+        target: { selector: "#v2-global-search" },
       },
     ],
   },
@@ -258,7 +260,8 @@ export default function GuidedMode() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const step = flow?.steps[stepIndex] || null;
-  const suggested = useMemo(() => flows.slice(0, 5), []);
+  const availableFlows = useMemo(() => flows.filter(item=>item.id==="start-repair"?offersService("repairs"):item.steps.every(step=>step.route!=="/rentals"||offersService("rentals"))), []);
+  const suggested = useMemo(() => availableFlows.slice(0,5), [availableFlows]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -346,7 +349,7 @@ export default function GuidedMode() {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const ranked = flows
+    const ranked = availableFlows
       .map((candidate) => ({ candidate, score: scoreFlow(candidate, query) }))
       .sort((a, b) => b.score - a.score);
     if (ranked[0]?.score > 0) startGuide(ranked[0].candidate);
@@ -391,11 +394,11 @@ export default function GuidedMode() {
                 <form className="tt-guided-search" onSubmit={submit}>
                   <Search size={19} aria-hidden="true" />
                   <label className="tt-sr-only" htmlFor="tt-guided-query">Describe what you want to do</label>
-                  <input ref={inputRef} id="tt-guided-query" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Example: I want to start a repair" autoComplete="off" />
+                  <input ref={inputRef} id="tt-guided-query" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Example: I want to find a product" autoComplete="off" />
                   <button type="submit">Guide me</button>
                 </form>
-                {query.trim() && !flows.some((candidate) => scoreFlow(candidate, query) > 0) ? (
-                  <p className="tt-guided-no-match">I don’t have a guided path for that task yet. Try Repairs, Rentals, Product Search, Account, Checkout, or Commercial.</p>
+                {query.trim() && !availableFlows.some((candidate) => scoreFlow(candidate, query) > 0) ? (
+                  <p className="tt-guided-no-match">I don’t have a guided path for that task yet. Try one of the available tasks below.</p>
                 ) : null}
                 <div className="tt-guided-suggestions" aria-label="Suggested guided tasks">
                   {suggested.map((candidate) => (

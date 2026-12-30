@@ -7,13 +7,15 @@ const repairPage = await readFile(
 );
 
 const invariants = [
+  ["fresh model or symptom starts a new context", 'fresh: query.has("equipment") || query.has("model") || query.has("issue")'],
+  ["fresh request cannot inherit unrelated model", 'initialContext.fresh ? initialContext.model : savedDraft.model || ""'],
   [
     "fresh AI equipment context wins over a stale saved repair draft",
-    "initialContext.equipment || savedDraft.equipment || \"\"",
+    "initialContext.fresh ? initialContext.equipment : savedDraft.equipment || \"\"",
   ],
   [
     "fresh AI issue context wins over a stale saved repair draft",
-    "initialContext.issue || savedDraft.issue || \"\"",
+    "initialContext.fresh ? initialContext.issue : savedDraft.issue || \"\"",
   ],
   [
     "repair draft persists the resolved equipment and issue before account onboarding",

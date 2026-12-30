@@ -174,6 +174,9 @@ const mapPlatformRentalAsset = (
 
   return {
     id: String(asset.id),
+    productId: asset.productId ? String(asset.productId) : undefined,
+    branchId: asset.branchId ? String(asset.branchId) : undefined,
+    branchName,
     name: asset.name || product?.name || asset.assetTag || asset.productId || String(asset.id),
     category,
     dailyRate: typeof ratePlan?.dailyRate === "number" ? ratePlan.dailyRate : 0,

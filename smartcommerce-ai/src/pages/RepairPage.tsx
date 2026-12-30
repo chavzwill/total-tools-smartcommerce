@@ -1,6 +1,7 @@
 import { CheckCircle2, Loader2, MapPin, Sparkles, Wrench } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Container from "../components/shared/Container";
+import { getCommerceDataMode } from "../data/providerMode";
 import { getRepairTypes, submitRepairRequestToPlatform } from "../data/repairs";
 import { getCustomerAccount } from "../lib/customerAccount";
 import { go, routeHref } from "../lib/router";
@@ -22,8 +23,11 @@ const getInitialRepairContext = () => {
   const raw = window.location.hash.split("?")[1] || "";
   const query = new URLSearchParams(raw);
   return {
+    fresh: query.has("equipment") || query.has("model") || query.has("issue"),
     equipment: (query.get("equipment") || "").slice(0, 200),
     issue: (query.get("issue") || "").slice(0, 700),
+    model: (query.get("model") || "").slice(0, 200),
+    branch: company.branches.find(item=>item.name===query.get("branch"))?.name || "",
   };
 };
 
@@ -48,14 +52,15 @@ const getSavedDraft = (): Partial<RepairDraft> => {
 };
 
 export default function RepairPage() {
+  const connected=getCommerceDataMode()==="connected";
   const savedDraft = useMemo(getSavedDraft, []);
   const initialContext = useMemo(getInitialRepairContext, []);
   const [repairs, setRepairs] = useState(() => getRepairTypes());
-  const [equipment, setEquipment] = useState(() => initialContext.equipment || savedDraft.equipment || "");
-  const [model, setModel] = useState(() => savedDraft.model || "");
-  const [issue, setIssue] = useState(() => initialContext.issue || savedDraft.issue || "");
-  const [branch, setBranch] = useState(() => savedDraft.branch || getInitialBranch());
-  const [date, setDate] = useState(() => savedDraft.date || "");
+  const [equipment, setEquipment] = useState(() => initialContext.fresh ? initialContext.equipment : savedDraft.equipment || "");
+  const [model, setModel] = useState(() => initialContext.fresh ? initialContext.model : savedDraft.model || "");
+  const [issue, setIssue] = useState(() => initialContext.fresh ? initialContext.issue : savedDraft.issue || "");
+  const [branch, setBranch] = useState(() => initialContext.branch || (!initialContext.fresh && savedDraft.branch) || getInitialBranch());
+  const [date, setDate] = useState(() => initialContext.fresh ? "" : savedDraft.date || "");
   const [contact, setContact] = useState(() => savedDraft.contact || "");
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
@@ -80,7 +85,7 @@ export default function RepairPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (status === "submitting") return;
+    if (status === "submitting" || !connected) return;
     setStatus("submitting");
     setMessage("");
 
@@ -171,7 +176,7 @@ export default function RepairPage() {
             <label htmlFor="repair-date">Preferred date<input id="repair-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
             <label htmlFor="repair-contact">Phone or email<input id="repair-contact" required value={contact} onChange={(event) => setContact(event.target.value)} placeholder="How should the service team contact you?" /></label>
 
-            <button id="repair-submit" type="submit" disabled={status === "submitting"}>{status === "submitting" ? <><Loader2 size={17} /> Sending request…</> : "Send repair request"}</button>
+            <button id="repair-submit" type="submit" disabled={status === "submitting" || !connected}>{!connected?"Preview only — repair request unavailable":status === "submitting" ? <><Loader2 size={17} /> Sending request…</> : "Send repair request"}</button>
             {status === "error" ? <p className="sc-flow-status is-error" role="status">{message}</p> : null}
             {status === "success" ? <p className="sc-flow-status is-success" role="status"><CheckCircle2 size={16} /> {message}</p> : null}
           </form>

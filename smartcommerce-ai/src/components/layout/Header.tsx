@@ -35,11 +35,13 @@ import {
   type ShoppingBranch,
 } from "../../lib/shoppingBranch";
 import Container from "../shared/Container";
+import { storefrontRouteEnabled } from "../../lib/storefrontServices";
 
 const GUEST_CART_KEY = "smartcommerce_guest_cart_v1";
 const GUEST_CART_CHANGED_EVENT = "smartcommerce:guest-cart-changed";
 
 const navigation = [
+  { label: "Equipment", href: "/equipment", match: ["/equipment"] },
   { label: "Shop", href: "/products", match: ["/products", "/parts", "/product/", "/category/", "/categories", "/search", "/compare"] },
   { label: "Rent", href: "/rentals", match: ["/rentals", "/rental/"] },
   { label: "Repair", href: "/repairs", match: ["/repairs", "/repair-"] },
@@ -48,6 +50,7 @@ const navigation = [
 ];
 
 const exploreLinks = [
+  { title: "Equipment workspace", description: "Choose a machine and switch between purchase, parts and available services", href: "/equipment", icon: Wrench },
   { title: "All products", description: "Search the complete product catalogue", href: "/products", icon: ShoppingBag },
   { title: "Equipment & parts finder", description: "Choose a brand and exact model to find governed parts", href: "/parts", icon: Wrench },
   { title: "Equipment rentals", description: "Plan equipment by job, date, and branch", href: "/rentals", icon: Compass },
@@ -104,7 +107,7 @@ export default function Header({ home = false }: { home?: boolean }) {
       href: `/category/${slugify(category.name)}`,
       icon: Search,
     }));
-    return [...exploreLinks, ...categoryLinks];
+    return [...exploreLinks, ...categoryLinks].filter(item=>storefrontRouteEnabled(item.href));
   }, []);
 
   const filteredLauncherItems = useMemo(() => {
@@ -241,7 +244,7 @@ export default function Header({ home = false }: { home?: boolean }) {
         </a>
 
         <nav className="v2-header__nav" aria-label="Primary commerce navigation">
-          {navigation.map((item) => {
+          {navigation.filter(item=>storefrontRouteEnabled(item.href)).map((item) => {
             const active = isActive(path, item.match);
             const destination = branchAwareHref(item.href, branch);
             return <a key={item.href} href={routeHref(destination)} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}>{item.label}</a>;
@@ -275,7 +278,7 @@ export default function Header({ home = false }: { home?: boolean }) {
         <div className="v2-command-overlay" role="presentation" onClick={closeLauncher}>
           <section ref={launcherDialogRef} id="v2-explore-dialog" className="v2-command-palette" role="dialog" aria-modal="true" aria-labelledby="v2-explore-title" onKeyDown={trapLauncherFocus} onClick={(event) => event.stopPropagation()}>
             <button className="v2-command-palette__close" type="button" onClick={closeLauncher} aria-label="Close Explore"><X size={18} aria-hidden="true" /></button>
-            <div className="v2-command-palette__top"><span>SmartCommerce</span><h2 id="v2-explore-title">What do you need to do?</h2><p>Jump to shopping, equipment parts, rentals, repairs, commercial support, product matching, or guided AI help.</p></div>
+            <div className="v2-command-palette__top"><span>SmartCommerce</span><h2 id="v2-explore-title">What do you need to do?</h2><p>Jump directly to the products and services offered by this storefront.</p></div>
             <div className="v2-command-palette__search"><Search size={19} aria-hidden="true" /><label className="tt-sr-only" htmlFor="v2-explore-search">Search SmartCommerce destinations</label><input id="v2-explore-search" ref={launcherInputRef} value={launcherQuery} onChange={(event) => setLauncherQuery(event.target.value)} placeholder="Search destinations and categories" /></div>
             <div className="v2-command-palette__results">
               {filteredLauncherItems.map((item) => {

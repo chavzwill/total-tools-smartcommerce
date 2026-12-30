@@ -4,6 +4,8 @@ import { createApiClient } from "../apiClient";
 import Container from "../components/shared/Container";
 import { getProductById } from "../data/products";
 import { getCommerceDataMode } from "../data/providerMode";
+import { equipmentHref,getEquipmentFamily,isEquipmentProduct } from "../lib/equipmentWorkspace";
+import { offersService } from "../lib/storefrontServices";
 import { routeHref } from "../lib/router";
 import {
   SHOPPING_BRANCH_CHANGED_EVENT,
@@ -229,8 +231,9 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
             <button className="sc-detail-save" onClick={() => onWishlist(product.id)} aria-pressed={wished}><Heart size={18} fill={wished ? "currentColor" : "none"} /><span className="tt-sr-only">{wished ? "Remove from saved items" : "Save item"}</span></button>
           </div>
           <div className="sc-detail-mode-actions">
-            {product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Rent instead</a> : null}
-            <a href={routeHref(`/repairs?equipment=${encodeURIComponent(product.name)}`)}>Already own it? Start a repair</a>
+            {offersService("rentals") && product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Rent instead</a> : null}
+            {offersService("repairs") && isEquipmentProduct(product,!connected) ? <a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"repair"))}>Already own it? Start a repair</a>:null}
+            {isEquipmentProduct(product,!connected)&&<a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"parts"))}>Open machine & find parts</a>}
             <a href={routeHref(`/commercial?mode=quote&item=${encodeURIComponent(product.name)}`)}>Need volume pricing? Commercial enquiry</a>
             <a href={routeHref(`/assistant?prompt=${encodeURIComponent(`Help me decide if ${product.name} is right for my job`)}`)}>Ask SmartCommerce AI</a>
           </div>

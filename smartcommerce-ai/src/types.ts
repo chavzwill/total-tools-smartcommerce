@@ -45,6 +45,9 @@ export type RentalAddOn = {
 
 export type RentalItem = {
   id: string;
+  productId?: string;
+  branchId?: string;
+  branchName?: string;
   name: string;
   category: string;
   dailyRate: number;

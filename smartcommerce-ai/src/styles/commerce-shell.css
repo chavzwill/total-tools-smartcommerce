@@ -744,7 +744,7 @@
   box-shadow: 0 -10px 32px rgba(24,33,28,.08) !important;
   display: none;
   gap: 2px !important;
-  grid-template-columns: repeat(5,minmax(0,1fr)) !important;
+  grid-template-columns: repeat(var(--sc-mobile-nav-count, 5),minmax(0,1fr)) !important;
   left: 0;
   padding: 7px 10px max(8px,env(safe-area-inset-bottom)) !important;
   position: fixed;

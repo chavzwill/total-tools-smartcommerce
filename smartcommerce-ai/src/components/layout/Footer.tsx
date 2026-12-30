@@ -1,4 +1,5 @@
 import { routeHref } from "../../lib/router";
+import { offersService, storefrontRouteEnabled } from "../../lib/storefrontServices";
 import { company } from "../../styles/theme";
 import totalToolsLogo from "../../assets/brand/total-tools-logo-transparent.png";
 import Container from "../shared/Container";
@@ -39,7 +40,7 @@ export default function Footer() {
             <a href={routeHref("/")} className="tt-footer__brand" aria-label="Total Tools Jamaica home">
               <img src={totalToolsLogo} alt="Total Tools Jamaica" width="1600" height="912" loading="lazy" decoding="async" />
             </a>
-            <p>{company.subtitle}</p>
+            <p>{["Sales",...(offersService("rentals")?["Rentals"]:[]),...(offersService("repairs")?["Repairs"]:[]),"Electrical Supplies"].join(" | ")}</p>
           </div>
 
           <div className="tt-footer__grid">
@@ -52,12 +53,12 @@ export default function Footer() {
 
             <section>
               <h2>Services</h2>
-              {services.map(([label, route]) => <a href={routeHref(route)} key={label}>{label}</a>)}
+              {services.filter(([,route])=>storefrontRouteEnabled(route)).map(([label, route]) => <a href={routeHref(route)} key={label}>{label}</a>)}
             </section>
 
             <section>
               <h2>Commercial</h2>
-              {commercial.map(([label, route]) => <a href={routeHref(route)} key={label}>{label}</a>)}
+              {commercial.filter(([label])=>label!=="Fleet Accounts"||offersService("rentals")).map(([label, route]) => <a href={routeHref(route)} key={label}>{label}</a>)}
             </section>
 
             <section>

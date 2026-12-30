@@ -1,6 +1,7 @@
 import { BatteryCharging, CalendarDays, CheckCircle2, HardHat, Loader2, MapPin, PackagePlus, Sparkles, Truck } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import Container from "../components/shared/Container";
+import { getCommerceDataMode } from "../data/providerMode";
 import { createRentalReservationWithPlatform, getRentalById } from "../data/rentals";
 import { getCustomerAccount } from "../lib/customerAccount";
 import { money } from "../lib/format";
@@ -97,19 +98,24 @@ function addOnIcon(addOn: RentalAddOn) {
 }
 
 export default function OperationalRentalDetailPage({ id }: { id: string }) {
+  const connected=getCommerceDataMode()==="connected";
   const foundRental = getRentalById(id);
   const query = useMemo(readQuery, []);
   const savedDraft = useMemo(() => readSavedRentalDraft(id), [id]);
   const extensionOf = query.get("extensionOf") || savedDraft?.extensionOf || "";
-  const [reservation, setReservation] = useState<ReservationDraft>(() => savedDraft?.reservation || {
+  const [reservation, setReservation] = useState<ReservationDraft>(() => {
+    const fresh = query.has("start") || query.has("end") || query.has("branch") || query.has("fulfillment");
+    if (savedDraft?.reservation && !fresh) return savedDraft.reservation;
+    return {
     startDate: query.get("start") || "",
     endDate: query.get("end") || "",
     branch: query.get("branch") || preferredPhysicalBranch(),
     fulfillment: (query.get("fulfillment") === "delivery" || query.get("fulfillment") === "pickup" ? query.get("fulfillment") : "unspecified") as FulfillmentMode,
-    fullName: "",
-    email: "",
-    phone: "",
+    fullName: savedDraft?.reservation.fullName || "",
+    email: savedDraft?.reservation.email || "",
+    phone: savedDraft?.reservation.phone || "",
     addOns: [],
+    };
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -140,7 +146,7 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
 
   async function submitReservation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || !connected) return;
     if (!reservation.startDate || !reservation.endDate || !reservation.branch || reservation.fulfillment === "unspecified") {
       setError("Choose a branch, rental dates, and pickup or delivery before requesting this reservation.");
       return;
@@ -219,13 +225,13 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
           <div className="rental-detail-next__media"><img src={rental.image} alt={rental.name} /></div>
           <div className="rental-detail-next__summary">
             <small>{rental.category}</small><h1>{rental.name}</h1><p>{rental.description}</p>
-            <div className="rental-detail-next__status"><CheckCircle2 size={18} /><div><strong>{rental.availability}</strong><span>{rental.branchAvailability}</span></div></div>
+            <div className="rental-detail-next__status"><CheckCircle2 size={18} /><div><strong>{connected?rental.availability:"Sample rental asset"}</strong><span>{connected?rental.branchAvailability:"Live branch availability not connected"}</span></div></div>
             <div className="rental-detail-next__rate-grid" aria-label={`Rental rates for ${rental.name}`}>
-              <div><span>Daily</span><strong>{rental.dailyRate ? money(rental.dailyRate) : "Confirm rate"}</strong></div>
-              <div><span>Weekly</span><strong>{rental.weeklyRate ? money(rental.weeklyRate) : "Confirm rate"}</strong></div>
-              <div><span>Monthly</span><strong>{rental.monthlyRate ? money(rental.monthlyRate) : "Confirm rate"}</strong></div>
+              <div><span>Daily</span><strong>{connected && rental.dailyRate ? money(rental.dailyRate) : "Confirm rate"}</strong></div>
+              <div><span>Weekly</span><strong>{connected && rental.weeklyRate ? money(rental.weeklyRate) : "Confirm rate"}</strong></div>
+              <div><span>Monthly</span><strong>{connected && rental.monthlyRate ? money(rental.monthlyRate) : "Confirm rate"}</strong></div>
             </div>
-            <div className="rental-detail-next__actions"><a className="rental-detail-next__reserve-link" href="#rental-reservation"><CalendarDays size={16} /> {extensionOf ? "Extend this rental" : "Reserve this equipment"}</a><a href={routeHref(`/assistant?prompt=${encodeURIComponent(`Is ${rental.name} suitable for my job?`)}`)}><Sparkles size={16} /> Ask SmartCommerce</a></div>
+            <div className="rental-detail-next__actions"><a className="rental-detail-next__reserve-link" href="#rental-reservation" onClick={event=>{event.preventDefault();document.getElementById("rental-reservation")?.scrollIntoView({block:"start"});}}><CalendarDays size={16} /> {extensionOf ? "Extend this rental" : "Reserve this equipment"}</a><a href={routeHref(`/assistant?prompt=${encodeURIComponent(`Is ${rental.name} suitable for my job?`)}`)}><Sparkles size={16} /> Ask SmartCommerce</a></div>
           </div>
         </section>
 
@@ -259,13 +265,13 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
 
           <div className="rental-detail-next__estimate">
             <div><span>Duration</span><strong>{rentalDays ? `${rentalDays} day${rentalDays === 1 ? "" : "s"}` : "Select dates"}</strong></div>
-            <div><span>Equipment estimate</span><strong>{subtotal ? money(subtotal) : "Calculated from dates"}</strong></div>
+            <div><span>Equipment estimate</span><strong>{connected && subtotal ? money(subtotal) : "Rate not verified"}</strong></div>
             <div><span>Add-ons requested</span><strong>{reservation.addOns.length || "None"}</strong></div>
             <div><span>Availability</span><strong>Confirmed on request</strong></div>
           </div>
 
           {error ? <p className="rental-context-bar__error" role="alert">{error}</p> : null}
-          <button type="submit" disabled={submitting}>{submitting ? <><Loader2 size={16} /> Submitting…</> : extensionOf ? "Request extension" : "Request reservation"}</button>
+          <button type="submit" disabled={submitting || !connected}>{!connected?"Preview only — reservation unavailable":submitting ? <><Loader2 size={16} /> Submitting…</> : extensionOf ? "Request extension" : "Request reservation"}</button>
         </form>
 
         <section className="rental-detail-next__grid rental-detail-next__supporting">

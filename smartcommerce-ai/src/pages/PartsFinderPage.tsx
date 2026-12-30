@@ -21,6 +21,7 @@ import {
   type FitmentPartNode,
   type FitmentSearchHit,
 } from "../lib/partsFitment";
+import { equipmentHref } from "../lib/equipmentWorkspace";
 import { go, routeHref } from "../lib/router";
 import { getShoppingBranch } from "../lib/shoppingBranch";
 import type { Product } from "../types";
@@ -242,10 +243,10 @@ export default function PartsFinderPage({ actions }: { actions: Actions }) {
   );
 
   useEffect(() => {
-    if (!selection.brand) return;
+    if (status !== "ready" || !selection.brand) return;
     if (index.brands.some((item) => item.brand === selection.brand)) return;
     setSelection(emptySelection);
-  }, [index.brands, selection.brand]);
+  }, [index.brands, selection.brand, status]);
 
   useEffect(() => {
     const raw = window.location.hash.slice(1) || "/parts";
@@ -460,6 +461,7 @@ export default function PartsFinderPage({ actions }: { actions: Actions }) {
                 <strong id="parts-model-workspace-title">{selectedFitment.model}{selectedFitment.variant ? ` · ${selectedFitment.variant}` : ""}</strong>
               </div>
               <span>{linkedParts} POS-linked · {selectedFitment.parts.length - linkedParts} reference-only</span>
+              <a href={routeHref(equipmentHref({family:selectedFitment.equipmentType,modelKey:selectedFitment.key},"parts"))}>Open machine workspace</a>
               {selectedFitment.machineProducts[0] ? (
                 <a href={routeHref(`/product/${selectedFitment.machineProducts[0].id}`)}>View equipment</a>
               ) : null}

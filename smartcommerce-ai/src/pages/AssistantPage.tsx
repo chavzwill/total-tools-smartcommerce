@@ -6,6 +6,7 @@ import {
   type AdvisorProductAvailability,
   type AdvisorUiResult,
 } from "../lib/advisor";
+import { offersService, storefrontRouteEnabled } from "../lib/storefrontServices";
 import { routeHref } from "../lib/router";
 import { getShoppingBranch, isShoppingBranch, setShoppingBranch, SHOPPING_BRANCH_CHANGED_EVENT } from "../lib/shoppingBranch";
 import { createLatestTask } from "../lib/latestTask";
@@ -328,7 +329,7 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
             ) : null}
           </article>
 
-          {response?.workflowHandoff ? (
+          {response?.workflowHandoff && storefrontRouteEnabled(response.workflowHandoff.href) ? (
             <section className="sc-assistant-next__followups" aria-label="Continue in the connected workflow">
               <span>{readinessLabel(response.workflowHandoff.readiness)}</span>
               <p>
@@ -373,7 +374,7 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
                               : <button type="button" onClick={() => onAdd(String(product.id), 1)}>Add to cart</button>
                           ) : null}
                           <a href={routeHref(`/product/${product.id}`)}>View details</a>
-                          {product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Find rental option</a> : null}
+                          {offersService("rentals") && product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Find rental option</a> : null}
                         </div>
                       </div>
                     </article>
@@ -383,7 +384,7 @@ export default function AssistantPage({ initialPrompt = "", onAdd }: Props) {
             </section>
           ) : null}
 
-          {response?.rentals.length ? (
+          {offersService("rentals") && response?.rentals.length ? (
             <section className="sc-assistant-next__results" aria-labelledby="assistant-rentals-title">
               <div className="sc-assistant-next__section-heading"><div><span>Rentals</span><h2 id="assistant-rentals-title">Equipment that matches the request</h2></div><a href={routeHref("/rentals")}>Browse rental fleet</a></div>
               <div className="sc-assistant-next__rental-grid">

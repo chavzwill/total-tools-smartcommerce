@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { storefrontRouteEnabled } from "../../lib/storefrontServices";
 import { commerceSignals } from "../../data/merchandising";
 import { getRoute, routeHref } from "../../lib/router";
 
@@ -26,7 +27,7 @@ export default function PromoTicker() {
   }, []);
 
   const signals = useMemo(() => {
-    return [...commerceSignals].sort((a, b) => {
+    return commerceSignals.filter(item=>!item.href||storefrontRouteEnabled(item.href)).sort((a, b) => {
       const aRelevant = a.routePrefix && path.startsWith(a.routePrefix) ? 1 : 0;
       const bRelevant = b.routePrefix && path.startsWith(b.routePrefix) ? 1 : 0;
       return bRelevant - aRelevant;
