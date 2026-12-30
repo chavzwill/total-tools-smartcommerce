@@ -1,4 +1,4 @@
-import { Droplets, Flame, Hammer, Package, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { ChevronDown, Droplets, Flame, Hammer, Package, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import HeroExperienceV3 from "../components/HeroExperienceV3";
 import DealStage from "../components/home/DealStage";
 import CommerceSections from "../components/home/CommerceSections";
@@ -63,8 +63,8 @@ export default function HomePageV3(props: Props) {
           )}
         </Container>
       </section>
-      <DealStage />
-      <CommerceSections {...props} />
+      <details className="sc-future-catalogue"><summary>Browse featured products, rentals and services <ChevronDown size={20} aria-hidden="true"/></summary><DealStage />
+      <CommerceSections {...props} /></details>
     </div>
   );
 }

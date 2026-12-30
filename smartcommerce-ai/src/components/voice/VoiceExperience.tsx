@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AudioLines, Mic, MicOff, Send, X, ChevronDown } from "lucide-react";
+import { AudioLines, Mic, MicOff, Send, X, ChevronDown, Minimize2, Maximize2 } from "lucide-react";
 import { getProducts } from "../../data/products";
 import { getRentals } from "../../data/rentals";
 import { getCommerceDataMode } from "../../data/providerMode";
@@ -18,8 +18,8 @@ import "../../styles/voice-experience.css";
 type VoiceWindow=Window&{SpeechRecognition?:new()=>VoiceRecognizer;webkitSpeechRecognition?:new()=>VoiceRecognizer};
 type Workspace = {key:string; path:string; handle:(command:VoiceCommand)=>VoiceReply|undefined; prompt?:(question:string)=>string; help?:string};
 type VoiceContextValue = {
-  open:boolean; phase:VoicePhase; supported:boolean; status:string; transcript:string; response:string; busy:boolean; allowed:boolean;
-  show:()=>void; close:()=>void; toggle:()=>void; start:()=>void; stop:()=>void; send:(text:string)=>void;
+  open:boolean; compact:boolean; phase:VoicePhase; supported:boolean; status:string; transcript:string; response:string; busy:boolean; allowed:boolean;
+  show:()=>void; close:()=>void; toggle:()=>void; minimize:()=>void; expand:()=>void; start:()=>void; stop:()=>void; send:(text:string)=>void;
   register:(read:()=>Workspace)=>()=>void;
 };
 const VoiceContext=createContext<VoiceContextValue|null>(null);
@@ -44,6 +44,7 @@ function openEquipment(query:string) {
 
 export function VoiceProvider({children}:{children:ReactNode}) {
   const [open,setOpen]=useState(false);
+  const [compact,setCompact]=useState(false);
   const [phase,setPhase]=useState<VoicePhase>("off");
   const [status,setStatus]=useState("Microphone is off.");
   const [transcript,setTranscript]=useState("");
@@ -72,10 +73,12 @@ export function VoiceProvider({children}:{children:ReactNode}) {
     requestEpoch.current++;loopRef.current?.stop();setBusy(false);
   },[]);
   const close=useCallback(()=>{
-    stop();setOpen(false);setTranscript("");setResponse("");lastAnswer.current="";voiceHistory.current={scope:"",turns:[]};
+    stop();setOpen(false);setCompact(false);setTranscript("");setResponse("");lastAnswer.current="";voiceHistory.current={scope:"",turns:[]};
   },[stop]);
-  const show=useCallback(()=>{if(voiceAllowedPath(getRoute().path))setOpen(true);},[]);
-  const toggle=useCallback(()=>{if(open)close();else show();},[open,close,show]);
+  const show=useCallback(()=>{if(voiceAllowedPath(getRoute().path)){setOpen(true);setCompact(false);}},[]);
+  const minimize=useCallback(()=>setCompact(true),[]);
+  const expand=useCallback(()=>setCompact(false),[]);
+  const toggle=useCallback(()=>{if(open&&compact)expand();else if(open)close();else show();},[open,compact,expand,close,show]);
   executeRef.current=async(text)=>{
     if(!voiceAllowedPath(getRoute().path)||document.visibilityState==="hidden")return {text:"Voice is unavailable on this page.",discard:true};
     const command=parseVoiceCommand(text);
@@ -153,7 +156,7 @@ export function VoiceProvider({children}:{children:ReactNode}) {
   const start=useCallback(()=>{
     if(!supported||!voiceAllowedPath(getRoute().path)||document.visibilityState==="hidden")return;
     requestEpoch.current++;setBusy(false);setTranscript("");setResponse("");lastAnswer.current="";voiceHistory.current={scope:"",turns:[]};
-    setOpen(true);loopRef.current?.start();
+    setOpen(true);setCompact(false);loopRef.current?.start();
   },[supported]);
   const send=useCallback(async(raw:string)=>{
     const text=raw.trim().slice(0,500);if(!text||!voiceAllowedPath(getRoute().path))return;
@@ -181,7 +184,7 @@ export function VoiceProvider({children}:{children:ReactNode}) {
     window.addEventListener("hashchange",onRoute);document.addEventListener("visibilitychange",onHidden);window.addEventListener("pagehide",onPageHide);document.addEventListener("focusin",onSensitiveFocus);
     return()=>{mounted.current=false;loopRef.current?.stop();requestEpoch.current++;window.removeEventListener("hashchange",onRoute);document.removeEventListener("visibilitychange",onHidden);window.removeEventListener("pagehide",onPageHide);document.removeEventListener("focusin",onSensitiveFocus);};
   },[close,stop]);
-  const value=useMemo(()=>({open,phase,supported,status,transcript,response,busy,allowed,show,close,toggle,start,stop,send,register}),[open,phase,supported,status,transcript,response,busy,allowed,show,close,toggle,start,stop,send,register]);
+  const value=useMemo(()=>({open,compact,phase,supported,status,transcript,response,busy,allowed,show,close,toggle,minimize,expand,start,stop,send,register}),[open,compact,phase,supported,status,transcript,response,busy,allowed,show,close,toggle,minimize,expand,start,stop,send,register]);
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>;
 }
 
@@ -194,10 +197,10 @@ export function useVoiceWorkspace(value:Workspace) {
   useLayoutEffect(()=>register?.(()=>current.current),[register,value.path]);
 }
 
-export function VoiceTrigger() {
+export function VoiceTrigger({variant="header"}:{variant?:"header"|"home"|"mobile"}={}) {
   const v=useContext(VoiceContext);if(!v||!v.allowed)return null;
   const live=v.phase!=="off";
-  return <button className={"sc-voice-trigger"+(live?" is-active":"")} type="button" onClick={v.toggle} aria-label={v.open?"Close voice controls and turn off microphone":live?"Voice session active. Open voice controls":"Talk to SmartCommerce"} aria-expanded={v.open} aria-controls="sc-voice-panel" title="Talk to SmartCommerce">{live?<AudioLines size={19} aria-hidden="true"/>:<Mic size={19} aria-hidden="true"/>}<span>{live?"Voice on":"Talk"}</span></button>;
+  return <button className={"sc-voice-trigger sc-voice-trigger--"+variant+(live?" is-active":"")} type="button" onClick={v.toggle} aria-label={v.open&&!v.compact?"Close voice controls and turn off microphone":live?"Voice session active. Open voice controls":"Talk to SmartCommerce"} aria-expanded={v.open&&!v.compact} aria-controls="sc-voice-panel" title="Talk to SmartCommerce">{live?<AudioLines size={19} aria-hidden="true"/>:<Mic size={19} aria-hidden="true"/>}<span>{live?"Voice on":variant==="home"?"Talk to SmartCommerce":"Talk"}</span></button>;
 }
 
 export function VoicePanel() {
@@ -206,11 +209,15 @@ export function VoicePanel() {
   useEffect(()=>{if(!v?.open)setDraft("");},[v?.open]);
   if(!v?.open||!v.allowed)return null;
   const active=v.phase!=="off";
+  if(v.compact)return <section className="sc-voice-panel sc-voice-panel--compact" id="sc-voice-panel" aria-label="Voice companion">
+    <button type="button" className="sc-voice-compact-status" onClick={v.expand} aria-label="Expand voice controls"><AudioLines size={20}/><span><strong>{active?v.status:"Talk to SmartCommerce"}</strong>{v.response&&<small>{v.response}</small>}</span><Maximize2 size={18}/></button>
+    <button type="button" className="sc-voice-compact-close" onClick={v.close} aria-label="Close voice and turn off microphone">{active?<MicOff size={20}/>:<X size={20}/>}</button>
+  </section>;
   return <section className="sc-voice-panel" id="sc-voice-panel" aria-label="Talk to SmartCommerce">
-    <header><div className="sc-voice-title"><AudioLines size={22} aria-hidden="true"/><h2>Talk to SmartCommerce</h2></div><button type="button" onClick={v.close} aria-label="Close voice and turn off microphone"><X size={21}/></button></header>
+    <header><div className="sc-voice-title"><AudioLines size={22} aria-hidden="true"/><h2>Talk to SmartCommerce</h2></div><div className="sc-voice-window-actions"><button type="button" onClick={v.minimize} aria-label="Minimize voice controls without stopping session"><Minimize2 size={19}/></button><button type="button" onClick={v.close} aria-label="Close voice and turn off microphone"><X size={21}/></button></div></header>
     <div className="sc-voice-body">
       <div className="sc-voice-state" role="status" aria-live="polite"><span className={"sc-voice-indicator"+(active?" is-on":"")}/>{v.status}</div>
-      {!active&&<p className="sc-voice-note">{v.supported?"Your browser may process audio through its speech service. Start voice only when you're ready; use it for browsing, not sensitive information.":"This browser cannot provide the full hands-free voice session. You can still operate the website using typed commands."}</p>}
+      {!active&&<p className="sc-voice-note">{v.supported?"Your browser may process audio through its speech service. Start voice only when you're ready; use it for browsing, not sensitive information.":"Hands-free speech is not supported in this browser. You can use your keyboard microphone to dictate a command, or open the site in a browser with speech recognition."}</p>}
       {v.transcript&&<div className="sc-voice-turn"><strong>You said</strong><p>{v.transcript}</p></div>}
       {v.response&&<div className="sc-voice-turn sc-voice-response" aria-live="polite"><strong>SmartCommerce</strong><p>{v.response}</p></div>}
       <button type="button" className={"sc-voice-mic"+(active?" is-active":"")} disabled={!active&&(!v.supported||v.busy)} onClick={active?v.stop:v.start}>{active?<MicOff size={20}/>:<Mic size={20}/>} {active?"Stop voice":"Start hands-free voice"}</button>

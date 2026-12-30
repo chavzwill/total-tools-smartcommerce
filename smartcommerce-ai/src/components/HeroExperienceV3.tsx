@@ -14,6 +14,7 @@ import { go, routeHref } from "../lib/router";
 import { branchAwareHref, getShoppingBranch, isShoppingBranch, SHOPPING_BRANCH_CHANGED_EVENT, type ShoppingBranch } from "../lib/shoppingBranch";
 import "../styles/intent-workspace.css";
 import "../styles/adaptive-entry.css";
+import { VoiceTrigger } from "./voice/VoiceExperience";
 
 const tasks = [
   {id:"shop",label:"Buy",detail:"Products & materials",Icon:ShoppingBag,href:"/products"},
@@ -36,6 +37,7 @@ const machineMode = {shop:"buy",rent:"rent",repair:"repair",parts:"parts"} as co
 
 export default function HeroExperienceV3() {
   const [task,setTask]=useState<CustomerTask>("shop");
+  const [focusedFamily,setFocusedFamily]=useState("");
   const [drafts,setDrafts]=useState<Partial<Record<CustomerTask,EntryFields>>>({});
   const [branch,setBranch]=useState<ShoppingBranch>(()=>getShoppingBranch());
   const [error,setError]=useState("");
@@ -54,7 +56,11 @@ export default function HeroExperienceV3() {
   const fields=drafts[task]||{};
   const equipmentTask=task==="shop"||task==="rent"||task==="repair"||task==="parts";
   const equipmentMatches=equipmentFamiliesMatching(equipment,task==="repair"?[fields.equipment,fields.model].filter(Boolean).join(" "):fields.query||"")
-    .sort((a,b)=>Number(Boolean(b.models.length))-Number(Boolean(a.models.length))||Number(Boolean(b.image))-Number(Boolean(a.image))||b.products.length-a.products.length).slice(0,4);
+    .sort((a,b)=>Number(Boolean(b.models.length))-Number(Boolean(a.models.length))||Number(Boolean(b.image))-Number(Boolean(a.image))||b.products.length-a.products.length).slice(0,8);
+  const focused=equipmentMatches.find(f=>f.name===focusedFamily)||equipmentMatches[0];
+  const activeMode=equipmentTask?machineMode[task]:"buy";
+  const quickQuery=fields.query?.trim().toLowerCase()||"";
+  const quickMatches=task==="shop"&&quickQuery.length>1?getProducts().filter(p=>quickQuery.split(/\s+/).every(t=>(p.name+" "+p.sku+" "+p.category).toLowerCase().includes(t))).slice(0,3):[];
   const settings=meta[task];
   const enabled=tasks.filter(item=>!("service" in item)||offersService(item.service));
   const current=enabled.find(item=>item.id===task)||enabled[0];
@@ -64,23 +70,22 @@ export default function HeroExperienceV3() {
     window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT,sync);
     return ()=>window.removeEventListener(SHOPPING_BRANCH_CHANGED_EVENT,sync);
   },[]);
-  return <section className="sc-adaptive" aria-labelledby="adaptive-title">
-    <div className="sc-adaptive__intro">
-      <header className="sc-adaptive__heading">
-        <h1 id="adaptive-title">What are you working on?</h1>
-        <a className="sc-adaptive__help" href={routeHref("/assistant"+(fields.query?"?prompt="+encodeURIComponent(fields.query):""))}><Sparkles size={20} aria-hidden="true"/> Ask SmartCommerce <ArrowRight size={16}/></a>
-      </header>
+  return <section className="sc-adaptive sc-future-workspace" aria-labelledby="adaptive-title">
+    <div className="sc-future-intro"><div><h1 id="adaptive-title">What do you need?</h1></div><VoiceTrigger variant="home"/></div>
+    <div className="sc-future-grid"><div className="sc-adaptive__intro">
+      <div className="sc-future-task-head"><h2>Choose your task</h2><span>{branch==="Online"?"Shopping online":branch}</span></div>
       <nav className="sc-adaptive__modes" aria-label="Choose what you want to do">
-        {enabled.map(({id,label,Icon})=><button type="button" key={id} aria-pressed={task===id} onClick={()=>{setTask(id);setError("");}}><Icon size={20} aria-hidden="true"/>{label}</button>)}
+        {enabled.map(({id,label,detail,Icon})=><button type="button" key={id} aria-pressed={task===id} onClick={()=>{setTask(id);setError("");}}><Icon size={22} aria-hidden="true"/><span><strong>{label}</strong><small>{detail}</small></span></button>)}
       </nav>
       <section className="sc-adaptive__task" aria-label={current.label+" workspace"}>
+        <div className="sc-future-task-title"><h2>{settings.title}</h2><a href={routeHref("/assistant"+(fields.query?"?prompt="+encodeURIComponent(fields.query):""))} aria-label="Ask SmartCommerce for advice"><Sparkles size={18} aria-hidden="true"/> Ask AI</a></div>
         <form onSubmit={event=>{event.preventDefault();const problem=entryError(task,fields);if(problem){setError(problem);return;}const next=serviceEntryHref(task,fields,branch);if(next)go(next);}}>
           {(task==="shop"||task==="rent"||task==="parts")&&<div className="sc-adaptive__search-row">
-            <label className="sc-adaptive__query"><span className="sc-adaptive__sr">{settings.title}</span><div><Search size={23} aria-hidden="true"/><input value={fields.query||""} onChange={e=>update({query:e.target.value})} placeholder={task==="shop"?"Find a product, material, model or SKU":task==="rent"?"Find equipment to rent":"Search model or OEM part number"} maxLength={task==="shop"?500:task==="rent"?200:300}/></div></label>
+            <label className="sc-adaptive__query"><span className="sc-adaptive__sr">{settings.title}</span><div><Search size={23} aria-hidden="true"/><input value={fields.query||""} onChange={e=>update({query:e.target.value})} placeholder={task==="shop"?"Product, material, model or SKU":task==="rent"?"Find equipment to rent":"Search model or OEM part number"} maxLength={task==="shop"?500:task==="rent"?200:300}/></div></label>
             {(task==="shop"||task==="parts")&&<button type="button" className="sc-adaptive__photo" aria-label="Search with a photo" title="Search with a photo" onClick={()=>photo.current?.click()}><Camera size={22} aria-hidden="true"/></button>}
             <button type="submit" className="sc-adaptive__primary">{settings.action}<ArrowRight size={20} aria-hidden="true"/></button>
           </div>}
-          {task!=="shop"&&task!=="rent"&&task!=="parts"&&<h2 className="sc-adaptive__form-title">{settings.title}</h2>}
+
           {task==="rent"&&<div className="sc-adaptive__fields">
             <label>Pickup / start<input type="date" value={fields.start||""} onChange={e=>update({start:e.target.value})}/></label>
             <label>Return / end<input type="date" min={fields.start||undefined} value={fields.end||""} onChange={e=>update({end:e.target.value})}/></label>
@@ -97,6 +102,7 @@ export default function HeroExperienceV3() {
           {task!=="shop"&&task!=="rent"&&task!=="parts"&&<button type="submit" className="sc-adaptive__primary sc-adaptive__submit">{settings.action}<ArrowRight size={20} aria-hidden="true"/></button>}
           <input type="file" hidden ref={photo} accept="image/*" onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file){stageCommercePhoto(file);go("/product-match?source=upload");}}}/>
         </form>
+        {quickMatches.length>0&&<div className="sc-future-matches" aria-label="Matching catalogue items"><strong>Matching items</strong>{quickMatches.map(p=><a key={p.id} href={routeHref("/product/"+encodeURIComponent(p.id))}><span>{p.name}</span><small>{p.sku}</small><ChevronRight size={16} aria-hidden="true"/></a>)}<small>Catalogue matches · check branch stock in product details.</small></div>}
         <div className="sc-adaptive__directs">
           <a href={routeHref(task==="repair"?"/account":task==="project"?"/project-studio":branchAwareHref(current.href,branch))}>{settings.secondary}<ChevronRight size={15}/></a>
           {task==="rent"&&<a href={routeHref("/account")}>My rentals<ChevronRight size={15}/></a>}
@@ -104,11 +110,16 @@ export default function HeroExperienceV3() {
         </div>
       </section>
     </div>
-    {equipmentTask&&<section className="sc-machine-launch" aria-labelledby="sc-machine-launch-title">
-      <div className="sc-machine-launch__head"><h2 id="sc-machine-launch-title">{fields.query||fields.equipment?"Matching equipment":"Discover equipment"}</h2><a href={routeHref(equipmentHref({family:""},machineMode[task]))}>View all equipment <ArrowRight size={17}/></a></div>
-      {equipmentMatches.length?<div className="sc-machine-launch__grid">{equipmentMatches.map(f=><a href={routeHref(equipmentHref({family:f.name},machineMode[task]))} key={f.name}>
-        <div className="sc-machine-launch__visual">{f.image?<img src={f.image} alt="" />:getCommerceDataMode()==="preview"&&f.name.toLowerCase()==="chainsaws"?<img src={explodedPreview} alt="Illustrative chainsaw"/>:<PackageSearch size={48} strokeWidth={1.25}/>}</div><div className="sc-machine-launch__label"><strong>{f.name}</strong><ChevronRight size={19}/></div>
-      </a>)}</div>:<p className="sc-adaptive__empty">No matching equipment in the current catalogue. <a href={routeHref("/equipment")}>Explore all equipment</a></p>}
-    </section>}
+    <section className="sc-machine-launch sc-future-machine" aria-labelledby="sc-machine-launch-title">
+      <div className="sc-machine-launch__head"><div><h2 id="sc-machine-launch-title">Equipment workspace</h2><p>Select a machine, then choose what to do with it.</p></div><a href={routeHref(equipmentHref({family:""},activeMode))}>All equipment</a></div>
+      {focused?<><div className="sc-future-family-list" aria-label="Select equipment family">{equipmentMatches.map(f=><button type="button" key={f.name} aria-pressed={focused.name===f.name} onClick={()=>setFocusedFamily(f.name)}>{f.name}</button>)}</div><div className="sc-future-stage">
+        <div className="sc-future-stage-top"><strong>{focused.name}</strong><span>{getCommerceDataMode()==="preview"?"Sample catalogue":"Catalogue"}</span></div>
+        <div className="sc-future-stage-image">{focused.image?<img src={focused.image} alt={focused.name} />:getCommerceDataMode()==="preview"&&focused.name.toLowerCase()==="chainsaws"?<img src={explodedPreview} alt="Illustrative exploded chainsaw"/>:<PackageSearch size={66} strokeWidth={1.1} aria-hidden="true"/>}</div>
+        <div className="sc-future-stage-info"><span>{focused.products.length?focused.products.length+" purchase model"+(focused.products.length===1?"":"s"):focused.models.length?focused.models.length+" fitment reference"+(focused.models.length===1?"":"s"):"Equipment family"}</span>{focused.models.length>0&&<span>{focused.models.reduce((n,m)=>n+m.parts.length,0)} mapped parts</span>}{focused.rentals.length>0&&<span>{focused.rentals.length} rental option{focused.rentals.length===1?"":"s"}</span>}</div>
+        <nav className="sc-future-stage-actions" aria-label={"Actions for "+focused.name}>
+          {enabled.filter(t=>t.id==="shop"||t.id==="rent"||t.id==="repair"||t.id==="parts").map(({id,label,Icon})=><a key={id} href={routeHref(equipmentHref({family:focused.name},machineMode[id as keyof typeof machineMode]))}><Icon size={21} aria-hidden="true"/><span>{id==="shop"?"Purchase":id==="parts"?"Parts":label}</span></a>)}
+        </nav>
+      </div></>:<p className="sc-adaptive__empty">No matching equipment. <a href={routeHref("/equipment")}>Browse the equipment catalogue</a>.</p>}
+    </section></div>
   </section>;
 }

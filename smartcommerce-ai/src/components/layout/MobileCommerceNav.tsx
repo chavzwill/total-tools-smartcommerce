@@ -1,6 +1,8 @@
 import { Home, HardHat, ShoppingBag, ShoppingCart, Wrench } from "lucide-react";
+import { VoiceTrigger } from "../voice/VoiceExperience";
+import { voiceAllowedPath } from "../../lib/voiceCommands";
 import { storefrontRouteEnabled } from "../../lib/storefrontServices";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { getRoute, go, routeHref } from "../../lib/router";
 import {
   SHOPPING_BRANCH_CHANGED_EVENT,
@@ -48,12 +50,12 @@ export default function MobileCommerceNav() {
   }, []);
 
   return (
-    <nav className="sc-mobile-commerce-nav" aria-label="Mobile commerce navigation" style={{"--sc-mobile-nav-count":visibleItems.length} as React.CSSProperties}>
-      {visibleItems.map(([label, href, Icon]) => {
+    <nav className="sc-mobile-commerce-nav" aria-label="Mobile commerce navigation" style={{"--sc-mobile-nav-count":visibleItems.length+(voiceAllowedPath(path)?1:0)} as React.CSSProperties}>
+      {visibleItems.map(([label, href, Icon], index) => {
         const active = isActive(path, href);
         const destination = contextualHref(href, branch);
         return (
-          <a
+          <React.Fragment key={label}>{index===Math.ceil(visibleItems.length/2)&&<VoiceTrigger variant="mobile"/>}<a
             href={routeHref(destination)}
             key={label}
             className={active ? "is-active" : ""}
@@ -65,7 +67,7 @@ export default function MobileCommerceNav() {
           >
             <Icon size={22} aria-hidden="true" />
             <span>{label}</span>
-          </a>
+          </a></React.Fragment>
         );
       })}
     </nav>

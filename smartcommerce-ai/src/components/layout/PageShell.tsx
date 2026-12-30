@@ -14,6 +14,7 @@ import "../../styles/assistant-experience.css";
 import "../../styles/product-match-experience.css";
 import "../../styles/accessibility-responsive.css";
 import "../../styles/guided-mode.css";
+import "../../styles/commerce-2040.css";
 import { VoiceProvider, VoicePanel } from "../voice/VoiceExperience";
 import GuidedMode from "../guidance/GuidedMode";
 import CommerceToast from "./CommerceToast";
