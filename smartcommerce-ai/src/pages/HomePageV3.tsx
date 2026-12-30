@@ -37,7 +37,6 @@ export default function HomePageV3(props: Props) {
   return (
     <div className="v3-home">
       <HeroExperienceV3 />
-      <DealStage />
       <section className="v3-category-section v3-category-section--compact" aria-labelledby="v3-categories-title">
         <Container size="wide">
           <div className="v3-section-heading v3-section-heading--compact">
@@ -64,6 +63,7 @@ export default function HomePageV3(props: Props) {
           )}
         </Container>
       </section>
+      <DealStage />
       <CommerceSections {...props} />
     </div>
   );

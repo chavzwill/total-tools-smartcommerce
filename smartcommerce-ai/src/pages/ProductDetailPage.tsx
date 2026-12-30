@@ -232,8 +232,8 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
           </div>
           <div className="sc-detail-mode-actions">
             {offersService("rentals") && product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Rent instead</a> : null}
-            {offersService("repairs") && isEquipmentProduct(product,!connected) ? <a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"repair"))}>Already own it? Start a repair</a>:null}
-            {isEquipmentProduct(product,!connected)&&<a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"parts"))}>Open machine & find parts</a>}
+            {offersService("repairs") && isEquipmentProduct(product) ? <a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"repair"))}>Already own it? Start a repair</a>:null}
+            {isEquipmentProduct(product)&&<a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"parts"))}>Open machine & find parts</a>}
             <a href={routeHref(`/commercial?mode=quote&item=${encodeURIComponent(product.name)}`)}>Need volume pricing? Commercial enquiry</a>
             <a href={routeHref(`/assistant?prompt=${encodeURIComponent(`Help me decide if ${product.name} is right for my job`)}`)}>Ask SmartCommerce AI</a>
           </div>

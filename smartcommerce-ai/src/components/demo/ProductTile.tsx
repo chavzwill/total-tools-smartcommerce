@@ -27,7 +27,7 @@ function formatConnectedPrice(product: Product) {
 
 export default function ProductTile({ product, wished, compared, onWishlist, onCompare, onAdd }: Props) {
   const connected = getCommerceDataMode() === "connected";
-  const equipment = isEquipmentProduct(product,!connected);
+  const equipment = isEquipmentProduct(product);
   const detailHref = routeHref(equipment ? equipmentHref({family:getEquipmentFamily(product),productId:product.id}) : `/product/${product.id}`);
   const keySpec = Object.entries(product.specs || {}).find(([, value]) => value?.trim());
   const purchaseBlockedReason = connected ? product.purchaseBlockedReason || (!(product.price > 0) ? "Price unavailable" : undefined) : "Live price unavailable";

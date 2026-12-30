@@ -23,7 +23,8 @@ export function buildEquipmentFamilies(products: Product[], rentals: RentalItem[
   };
   const partIds=new Set(models.flatMap(m=>m.parts.map(p=>p.product?.id).filter(Boolean)));
   const modeled=new Map(models.flatMap(m=>m.machineProducts.map(p=>[p.id,m.equipmentType] as const)));
-  products.filter(p=>!partIds.has(p.id)).forEach(p=>{
+  const rentedProductIds=new Set(rentals.map(r=>r.productId).filter(Boolean));
+  products.filter(p=>!partIds.has(p.id)&&(modeled.has(p.id)||rentedProductIds.has(p.id)||isEquipmentProduct(p))).forEach(p=>{
     const family=ensure(modeled.get(p.id)||getEquipmentFamily(p));
     family.products.push(p); if(p.image&&!family.image)family.image=p.image;
   });
@@ -71,10 +72,10 @@ export function machineAssistantPrompt(machine:string,mode:EquipmentMode,assembl
   return `Selected equipment: ${machine}. Task: ${mode}. ${assembly?"Customer-selected assembly: "+assembly+". ":""}${partName&&partNumber?"Customer-selected component: "+partName+" (OEM "+partNumber+"). ":""}Customer question: ${question.trim()}. Preserve customer choice; distinguish verified catalogue facts from possibilities and do not infer fitment, stock or diagnosis.`;
 }
 
-export function isEquipmentProduct(product: Product, preview=false) {
+export function isEquipmentProduct(product: Product) {
   const specs=product.specs||{};
   const part=Boolean(explicit(specs,["oem part number","manufacturer part number","part number","compatible models","compatible model","fits models","fits model"])) || /\b(parts?|spares?|replacement|component)\b/i.test(explicit(specs,["item type","product type","record type","catalog type"])+" "+product.category);
-  return !part&&(preview||Boolean(product.rentable)||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
+  return !part&&(Boolean(product.rentable)||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
 }
 
 /** Discovery only, never a model/asset compatibility relationship. */
