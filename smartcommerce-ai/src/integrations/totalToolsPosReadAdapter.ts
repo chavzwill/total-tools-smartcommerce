@@ -1,4 +1,4 @@
-import { normalizeIndexedCatalogueQuery,indexedCatalogueScope,parseIndexedCataloguePage,unsupportedIndexed,invalidProviderQuery,normalizeRentalFleetQuery,serviceScope,parseRentalFleet,parseRentalAssetDetail,normalizeRentalWindow,parseRentalWindow,parseRepairCatalogue } from "./indexedProviderContracts.js";
+import { normalizeEquipmentFitmentQuery,parseEquipmentFitment,normalizeIndexedCatalogueQuery,indexedCatalogueScope,parseIndexedCataloguePage,unsupportedIndexed,invalidProviderQuery,normalizeRentalFleetQuery,serviceScope,parseRentalFleet,parseRentalAssetDetail,normalizeRentalWindow,parseRentalWindow,parseRepairCatalogue } from "./indexedProviderContracts.js";
 import { applyEquipmentIntelligence, parseEquipmentIntelligence } from "./equipmentIntelligence.js";
 import type {
   Branch,
@@ -42,6 +42,7 @@ export type TotalToolsPosReadAdapterOptions = {
   fetchImpl?: typeof fetch;
   equipmentIntelligenceJson?: string;
   indexedCatalogueV1?: boolean;
+  equipmentFitmentV1?: boolean;
   serviceReadsV1?: boolean;
 };
 
@@ -315,7 +316,7 @@ export function createTotalToolsPosReadAdapter(
         ...(assembly?{Assembly:assembly}:{}),
         ...(parentPart?{"Parent Part Number":parentPart}:{}),
         ...(reference?{"Diagram Reference":reference}:{}),
-        ...(serviceFlag===true?{"Item Type":"service"}:{}),
+        ...(serviceFlag===true?{"Item Type":"service"}:row.equipment_kind==="machine"||row.equipment_kind==="part"?{"Item Type":row.equipment_kind}:{}),
         ...(productType ? { productType } : {}),
         ...(numberValue(row, ["stock_qty"]) !== undefined
           ? { stockQuantity: numberValue(row, ["stock_qty"]) as number }
@@ -397,7 +398,7 @@ export function createTotalToolsPosReadAdapter(
                 invoices: false,
                 rentals: false,
                 repairs: false,
-                metadata: { indexedCatalogueConfigured:options.indexedCatalogueV1===true, serviceReadsConfigured:options.serviceReadsV1===true, serviceWrites:false },
+                metadata: { indexedCatalogueConfigured:options.indexedCatalogueV1===true, equipmentFitmentConfigured:options.indexedCatalogueV1===true&&options.equipmentFitmentV1===true, serviceReadsConfigured:options.serviceReadsV1===true, serviceWrites:false },
                 commercialQuotes: false,
               },
             },
@@ -427,6 +428,13 @@ export function createTotalToolsPosReadAdapter(
       // Existing assistant and photo-match engines request a small, single
       // search result page. When the native provider is certified, preserve
       // their bounded intent rather than forwarding an unbounded legacy read.
+      if(query?.discoveryMode==="fitment-v1"){
+        if(!options.indexedCatalogueV1||!options.equipmentFitmentV1)return unsupportedIndexed();
+        const scope=normalizeEquipmentFitmentQuery(query);
+        if(!scope)return invalidProviderQuery();
+        return protocolRequest(context,"/api/smartcommerce/v1/equipment-fitment",serviceScope(context,scope),data=>parseEquipmentFitment(data,context,scope,row=>mapProduct(context,row)));
+      }
+      if(query?.equipmentKind!==undefined&&(!options.indexedCatalogueV1||!options.equipmentFitmentV1||query.discoveryMode!=="indexed-v1")||query?.fitmentProductId!==undefined||query?.fitmentModelKey!==undefined)return invalidProviderQuery();
       const nativeBoundedSearch=options.indexedCatalogueV1===true&&typeof query?.search==="string"&&typeof query?.pageSize==="number"&&query.pageSize>=1&&query.pageSize<=48&&query.page===undefined&&query.cursor===undefined&&query.tags===undefined&&query.includeInactive===undefined&&query.metadata===undefined;
       if(query?.discoveryMode!==undefined||nativeBoundedSearch){
         if(!options.indexedCatalogueV1||query?.discoveryMode!==undefined&&query.discoveryMode!=="indexed-v1")return unsupportedIndexed();

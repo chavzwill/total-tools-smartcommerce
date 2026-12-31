@@ -9,12 +9,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import ProductTile from "../components/demo/ProductTile";
 import Container from "../components/shared/Container";
 import { getProducts } from "../data/products";
-import { getCommerceDataMode } from "../data/providerMode";
+import IndexedEquipmentDiscovery from "./IndexedEquipmentDiscovery";
+import { indexedEquipmentEnabled,getCommerceDataMode } from "../data/providerMode";
 import { referenceFitmentCatalog } from "../data/partsReferenceCatalog";
 import { loadBranchCatalogue } from "../lib/branchCatalogue";
 import {
   buildPartTree,
-  buildPartsFitmentIndex,
+  buildPartsFitmentIndex,modelKey,
   getAssemblies,
   searchPartsFitment,
   type EquipmentModelFitment,
@@ -165,7 +166,17 @@ function PartTreeNode({
   );
 }
 
-export default function PartsFinderPage({ actions }: { actions: Actions }) {
+function NativePartsFinder(){
+  const q=new URLSearchParams(window.location.hash.split("?")[1]||"");
+  const brand=q.get("brand"),family=q.get("type"),model=q.get("model");
+  const exact=brand&&family&&model?equipmentHref({family:"",modelKey:modelKey(brand,family,model,q.get("variant")||""),assembly:q.get("assembly")||""},"parts"):undefined;
+  useEffect(()=>{if(exact)go(exact);},[exact]);
+  return exact?<p role="status">Opening exact model…</p>:<IndexedEquipmentDiscovery parts/>;
+}
+export default function PartsFinderPage({actions}:{actions:Actions}){
+  return indexedEquipmentEnabled()?<NativePartsFinder/>:<LegacyPartsFinderPage actions={actions}/>;
+}
+function LegacyPartsFinderPage({ actions }: { actions: Actions }) {
   const connected = getCommerceDataMode() === "connected";
   const branch = getShoppingBranch();
   const [products, setProducts] = useState<Product[]>(() => connected ? [] : getProducts());

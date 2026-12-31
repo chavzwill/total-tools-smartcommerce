@@ -2,20 +2,21 @@ import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleH
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createApiClient } from "../apiClient";
 import { getProducts } from "../data/products";
-import { getRentals,getRentalCatalogueStatus } from "../data/rentals";
-import { getCommerceDataMode } from "../data/providerMode";
+import { getRentals,getRentalCatalogueStatus,mapPlatformRentalAsset } from "../data/rentals";
+import IndexedEquipmentDiscovery from "./IndexedEquipmentDiscovery";
+import { indexedEquipmentEnabled,getCommerceDataMode } from "../data/providerMode";
 import EquipmentVisual from "../components/equipment/EquipmentVisual";
 import { referenceFitmentCatalog } from "../data/partsReferenceCatalog";
 import { getAdvisorResponse } from "../lib/advisor";
 import { verifiedInventory } from "../lib/catalogueProductProjection";
-import { loadBranchCatalogue } from "../lib/branchCatalogue";
+import { loadBranchCatalogue,loadEquipmentFitment } from "../lib/branchCatalogue";
 import { buildPartsFitmentIndex, getAssemblies, type EquipmentModelFitment, type FitmentPart } from "../lib/partsFitment";
 import { buildEquipmentFamilies, equipmentFamiliesMatching, equipmentHref, resolveEquipmentIdentity,equipmentRepairEligibility, exactRentalMatches, relatedRentalSearch, rentalDateRecord, machineAssistantPrompt, machineRepairHref, type EquipmentMode } from "../lib/equipmentWorkspace";
 import { getRoute, go, routeHref } from "../lib/router";
 import { getShoppingBranch, SHOPPING_BRANCH_CHANGED_EVENT, setShoppingBranch, isShoppingBranch } from "../lib/shoppingBranch";
 import { offersService } from "../lib/storefrontServices";
 import { entryError } from "../lib/serviceEntry";
-import type { Branch, InventoryAvailability } from "../platform";
+import type { Branch, InventoryAvailability,PlatformPage,RentalAsset } from "../platform";
 import type { Product, RentalItem } from "../types";
 import { company } from "../styles/theme";
 import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
@@ -61,7 +62,7 @@ function BranchAvailability({productId,connected}:{productId:string;connected:bo
   if(!connected)return <div className="eq-branches"><h3><MapPin size={18}/> Locations</h3>{company.branches.map(b=><div key={b.name}><strong>{b.name}</strong><span>Live stock not connected</span></div>)}</div>;
   return <div className="eq-branches" aria-live="polite"><h3><MapPin size={18}/> Stock by location</h3>{state.id!==productId||state.loading?<p>Checking provider locations…</p>:state.error?<p>{state.error}</p>:state.rows.length?state.rows.map(row=><div key={row.name}><strong>{row.name}</strong><span>{row.status}{row.quantity!==undefined?` · ${row.quantity}`:""}</span>{row.selectable&&<button type="button" onClick={()=>{if(isShoppingBranch(row.name))setShoppingBranch(row.name);}}>Select</button>}</div>):<p>No locations returned by provider.</p>}</div>;
 }
-function RentalDateCheck({rental,start,end,connected}:{rental:RentalItem;start:string;end:string;connected:boolean}){
+function RentalDateCheck({rental,start,end,connected,native=false}:{rental:RentalItem;start:string;end:string;connected:boolean;native?:boolean}){
   const scope=[rental.id,rental.productId||"",rental.branchId||"",start,end].join("|");
   const [result,setResult]=useState<{scope:string;message:string;loading?:boolean}>({scope:"",message:""});
   const request=useRef(0);
@@ -76,7 +77,7 @@ function RentalDateCheck({rental,start,end,connected}:{rental:RentalItem;start:s
       if(rental.productId)params.set("productId",rental.productId);
       const response=await api.get<InventoryAvailability[]>("/platform/rentals/availability?"+params);
       if(id!==request.current)return;
-      const record=response.success?rentalDateRecord(response.data,rental):undefined;
+      const record=response.success?rentalDateRecord(native?response.data.filter(r=>r.metadata?.source==="provider-service-v1"&&r.metadata?.rentalAssetId===rental.id&&r.metadata?.startDate===start&&r.metadata?.endDate===end&&r.metadata?.quantityRequested===1):response.data,rental):undefined;
       setResult({scope,message:record?`Provider date check: ${record.status.replace(/_/g," ")}. Reservation still requires confirmation.`:"Date availability not confirmed by provider."});
     }catch{if(id===request.current)setResult({scope,message:"Date availability could not be checked."});}
   }
@@ -125,13 +126,28 @@ function ContextAssistant({machine,mode,assembly,part,connected}:{machine:string
   }
   return <details className="eq-assistant"><summary><Sparkles size={20}/> <strong>Ask SmartCommerce</strong><span>Uses your current machine and selection</span><ChevronDown size={19}/></summary><div className="eq-assistant-body"><div className="eq-assistant-title"><div className="eq-ai-icon"><Sparkles size={21}/></div><div><h2>SmartCommerce AI</h2><p>Helping with {machine}</p></div></div><div className="eq-assistant-context"><span>{mode==="buy"?"Purchase":mode==="rent"?"Rental":mode==="repair"?"Repair":"Parts"}</span>{assembly&&<span>{assembly}</span>}{part&&<span>{part.name} · {part.partNumber}</span>}</div><form onSubmit={e=>{e.preventDefault();void ask();}}><label htmlFor="machine-question">Ask about this machine</label><textarea id="machine-question" rows={3} maxLength={500} value={question} onChange={e=>setQuestion(e.target.value)} placeholder={mode==="repair"?"Describe a symptom…":mode==="parts"?"Which part should I check?":"Ask about suitability, specifications or availability…"}/><button type="submit" disabled={!question.trim()||loading}>{loading?"Checking…":"Ask AI"}<Send size={16}/></button></form>{error&&<p role="status" className="eq-note">{error}</p>}{reply&&<p className="eq-ai-reply" role="status">{reply}</p>}<a href={routeHref("/assistant?prompt="+encodeURIComponent(machineAssistantPrompt(machine,mode,assembly,question||"Help me decide what to do next",part?.name,part?.partNumber)))}>Open full assistant <ArrowRight size={15}/></a><p className="eq-note">You choose. No orders or service requests are submitted by this panel.</p></div></details>;
 }
+function NativeAssetEntry({id}:{id:string}){
+  const [error,setError]=useState(false);
+  useEffect(()=>{let alive=true;void api.get<RentalAsset>("/platform/rentals/assets/"+encodeURIComponent(id)).then(r=>{if(!alive)return;if(!r.success||r.data.id!==id||r.data.metadata?.source!=="provider-service-v1"||!r.data.productId){setError(true);return;}go(equipmentHref({family:"",productId:r.data.productId,rentalId:id},"rent"));}).catch(()=>{if(alive)setError(true);});return()=>{alive=false;};},[id]);
+  return <div className="eq-workspace">{error?<p role="alert">This rental asset could not be linked to a published exact machine. <a href={routeHref("/rentals")}>Explore rental fleet</a></p>:<p role="status">Verifying rental equipment…</p>}</div>;
+}
 export default function EquipmentWorkspace(){
+  const q=getRoute().query;
+  if(!indexedEquipmentEnabled())return <EquipmentDetail/>;
+  const product=q.get("product")||"",model=q.get("model")||"",asset=q.get("asset")||"";
+  if(!product&&!model)return asset?<NativeAssetEntry key={asset} id={asset}/>:<IndexedEquipmentDiscovery/>;
+  return <EquipmentDetail native key={[product,model,asset].join("|")}/>;
+}
+function EquipmentDetail({native=false}:{native?:boolean}){
+
   const initial=getRoute().query;
   const connected=getCommerceDataMode()==="connected";
   const [products,setProducts]=useState<Product[]>(()=>connected?[]:getProducts());
-  const [rentals,setRentals]=useState<RentalItem[]>(()=>offersService("rentals")?[...getRentals()]:[]);
+  const [rentals,setRentals]=useState<RentalItem[]>(()=>!native&&offersService("rentals")?[...getRentals()]:[]);
   const [load,setLoad]=useState(connected?"loading":"ready");
   const [loadMessage,setLoadMessage]=useState("");
+  const [scopedModel,setScopedModel]=useState<string|null>(null);
+  const [fleetStatus,setFleetStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
   const [familyName,setFamilyName]=useState(initial.get("family")||"");
   const [productId,setProductId]=useState(initial.get("product")||"");
   const [modelKey,setModelKey]=useState(initial.get("model")||"");
@@ -149,16 +165,38 @@ export default function EquipmentWorkspace(){
   const [dateError,setDateError]=useState("");
   useEffect(()=>{
     let alive=true;
-    if(connected)void loadBranchCatalogue("Online").then(r=>{if(alive){setProducts(r.success?r.data.products:[]);setLoad(r.success?"ready":"error");setLoadMessage(r.success?"":r.message);}}).catch(()=>{if(alive)setLoad("error");});
-    const syncRentals=()=>{if(offersService("rentals"))setRentals([...getRentals()]);};
+    if(native){void loadEquipmentFitment(initial.get("product")||"",initial.get("model")||"").then(r=>{if(alive){setProducts(r.success?r.data.products:[]);setScopedModel(r.success?r.data.modelKey:null);setLoad(r.success?"ready":"error");setLoadMessage(r.success?"":r.message);}}).catch(()=>{if(alive)setLoad("error");});}
+    else if(connected)void loadBranchCatalogue("Online").then(r=>{if(alive){setProducts(r.success?r.data.products:[]);setLoad(r.success?"ready":"error");setLoadMessage(r.success?"":r.message);}}).catch(()=>{if(alive)setLoad("error");});
+    const syncRentals=()=>{if(!native&&offersService("rentals"))setRentals([...getRentals()]);};
     const syncBranch=()=>setBranch(getShoppingBranch());
     window.addEventListener("smartcommerce:rentals-changed",syncRentals);
     window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT,syncBranch);
     return()=>{alive=false;window.removeEventListener("smartcommerce:rentals-changed",syncRentals);window.removeEventListener(SHOPPING_BRANCH_CHANGED_EVENT,syncBranch);};
-  },[connected]);
-  const index=useMemo(()=>buildPartsFitmentIndex(products,referenceFitmentCatalog),[products]);
+  },[connected,native]);
+  const index=useMemo(()=>native?buildPartsFitmentIndex(products,[],scopedModel??""):buildPartsFitmentIndex(products,referenceFitmentCatalog),[products,native,scopedModel]);
   const families=useMemo(()=>buildEquipmentFamilies(products,rentals,index.models),[products,rentals,index]);
-  const identity=resolveEquipmentIdentity(families,products,rentals,index.models,{family:familyName,productId,modelKey,rentalId});
+  const rentalProductId=productId||(index.models.find(m=>m.key===modelKey)?.machineProducts.length===1?index.models.find(m=>m.key===modelKey)?.machineProducts[0].id:undefined);
+  useEffect(()=>{
+    if(!native||!offersService("rentals")||load!=="ready"||!rentalProductId||mode!=="rent"&&!rentalId)return;
+    let alive=true;setFleetStatus("loading");setRentals([]);
+    void (async()=>{
+      try{
+        const branches=await api.get<Branch[]>("/platform/branches");
+        const branchNames=new Map(branches.success?branches.data.filter(b=>b.active).map(b=>[b.id,b.name]):[]);
+        const items:RentalAsset[]=[];let cursor:string|undefined;const seen=new Set<string>();
+        for(let page=1;page<=10;page++){
+          const q=new URLSearchParams({productId:rentalProductId,page:String(page),pageSize:"48"});if(cursor)q.set("cursor",cursor);
+          const r=await api.get<PlatformPage<RentalAsset>>("/platform/rentals/assets?"+q);
+          if(!r.success||!Array.isArray(r.data.items)||r.data.items.length>48||r.data.items.some(a=>a.productId!==rentalProductId||seen.has(a.id)||a.metadata?.source!=="provider-service-v1"))throw Error();
+          for(const a of r.data.items){if(seen.has(a.id))throw Error();seen.add(a.id);items.push(a);}
+          if(!r.data.hasNextPage){if(alive){setRentals(items.map(a=>mapPlatformRentalAsset(a,undefined,a.branchId?branchNames.get(a.branchId):undefined)));setFleetStatus("ready");}return;}
+          if(!r.data.nextCursor||r.data.nextCursor===cursor)throw Error();cursor=r.data.nextCursor;
+        }throw Error();
+      }catch{if(alive)setFleetStatus("error");}
+    })();
+    return()=>{alive=false;};
+  },[native,load,rentalProductId,mode,rentalId]);
+  const identity=resolveEquipmentIdentity(families,products,native?rentals.filter(r=>r.productId===rentalProductId):rentals,index.models,{family:familyName,productId,modelKey,rentalId});
   const selectedProduct=identity.conflict?undefined:identity.product;
   const selectedRental=identity.conflict?undefined:identity.rental;
   const family=identity.conflict?undefined:identity.family;
@@ -175,16 +213,16 @@ export default function EquipmentWorkspace(){
   const matches=equipmentFamiliesMatching(families,query);
   const exactRentals=exactRentalMatches(rentals,exactProduct?.id);
   const related=family?relatedRentalSearch(rentals,family.name):[];
-  const rentalOptions=!rentAllowed?[]:selectedRental?[selectedRental]:exactRentals.length?exactRentals:[...new Map([...(family?.rentals||[]),...related].map(r=>[r.id,r])).values()];
+  const rentalOptions=!rentAllowed?[]:selectedRental?[selectedRental]:native?exactRentals:exactRentals.length?exactRentals:[...new Map([...(family?.rentals||[]),...related].map(r=>[r.id,r])).values()];
   const purchaseModels=family?.products.filter(p=>p.purchasable!==false)||[];
   // A deep-linked assembly must match the selected exact fitment model.
   useEffect(()=>{if(selectedModel&&requestedAssembly){setRequestedAssembly("");if(getAssemblies(selectedModel).some(a=>a.name===requestedAssembly))setAssembly(requestedAssembly);}},[selectedModel?.key,requestedAssembly]);
   useEffect(()=>{
-    const syncRoute=()=>{const r=getRoute();if(r.path!=="/equipment")return;setFamilyName(r.query.get("family")||"");setProductId(r.query.get("product")||"");setModelKey(r.query.get("model")||"");setRentalId(r.query.get("asset")||"");setQuery(r.query.get("q")||"");const m=r.query.get("mode") as EquipmentMode;setMode(modes.some(v=>v.id===m)&&modeAllowed(m)?m:"buy");setRequestedAssembly(r.query.get("assembly")||"");setAssembly("");setPart(undefined);setIssue("");};
+    const syncRoute=()=>{const r=getRoute();if(r.path!=="/equipment")return;if(native){const m=r.query.get("mode") as EquipmentMode;setMode(modes.some(v=>v.id===m)&&modeAllowed(m)?m:"buy");setRequestedAssembly(r.query.get("assembly")||"");setAssembly("");setPart(undefined);setIssue("");return;}setFamilyName(r.query.get("family")||"");setProductId(r.query.get("product")||"");setModelKey(r.query.get("model")||"");setRentalId(r.query.get("asset")||"");setQuery(r.query.get("q")||"");const m=r.query.get("mode") as EquipmentMode;setMode(modes.some(v=>v.id===m)&&modeAllowed(m)?m:"buy");setRequestedAssembly(r.query.get("assembly")||"");setAssembly("");setPart(undefined);setIssue("");};
     window.addEventListener("hashchange",syncRoute);return()=>window.removeEventListener("hashchange",syncRoute);
-  },[]);
+  },[native]);
   const resetSpecific=()=>{setRequestedAssembly("");setAssembly("");setPart(undefined);setIssue("");setDateError("");};
-  function selectFamily(name:string){setFamilyName(name);setProductId("");setModelKey("");setRentalId("");resetSpecific();}
+  function selectFamily(name:string){if(native){go("/equipment"+(name?"?q="+encodeURIComponent(name):""));return;}setFamilyName(name);setProductId("");setModelKey("");setRentalId("");resetSpecific();}
   function selectProduct(p:Product){setProductId(p.id);setModelKey("");setRentalId("");resetSpecific();}
   function selectModel(m:EquipmentModelFitment){setProductId(m.machineProducts.length===1?m.machineProducts[0].id:"");setModelKey(m.key);setRentalId("");resetSpecific();}
   function selectRental(r:RentalItem){setFamilyName(families.find(f=>f.rentals.some(a=>a.id===r.id))?.name||"");setRentalId(r.id);setProductId(r.productId||"");setModelKey("");resetSpecific();}
@@ -262,12 +300,13 @@ export default function EquipmentWorkspace(){
       }
     },
   });
+  if(native&&!family)return <div className="eq-workspace"><a className="eq-back" href={routeHref("/equipment")}><ArrowLeft size={16}/> All equipment</a>{load==="loading"||rentalId&&fleetStatus==="loading"?<p role="status">Opening exact machine…</p>:<p role="alert">{loadMessage||"The selected machine, model or rental asset could not be verified. Choose another result."}</p>}</div>;
   if(!family)return <div className="eq-workspace"><header className="eq-directory-head"><div><a className="eq-back" href={routeHref("/")}><ArrowLeft size={16}/> Home</a><h1>Find your equipment.</h1><p>Choose a machine to see purchase options, parts{offersService("rentals")?", rentals":""}{offersService("repairs")?" and repairs":""}.</p></div><div className="eq-directory-search"><Search size={22}/><input aria-label="Search equipment" placeholder="Machine, model or SKU" value={query} onChange={e=>setQuery(e.target.value)}/></div></header>{!connected&&<p className="eq-preview">Design preview · Sample catalogue and reference models. Prices, stock and reservations are not live.</p>}{load==="loading"?<p role="status">Loading connected equipment catalogue…</p>:load==="error"?<p role="alert">{loadMessage||"The connected catalogue could not be loaded. Reference models may still be explored."}</p>:null}{identity.conflict&&load!=="loading"&&<p role="alert" className="eq-preview">The selected product, model or rental asset could not be verified together. Choose equipment again; no compatibility is assumed.</p>}<div className="eq-families">{matches.map(f=><button key={f.name} type="button" className="eq-family-card" onClick={()=>selectFamily(f.name)}><div className="eq-family-visual">{f.image?<img src={f.image} alt="" loading="lazy"/>:<PackageSearch size={56}/>}</div><div><strong>{f.name}</strong><small>{f.products.length} catalogue items{f.models.length?` · ${f.models.length} fitment models`:""}{f.rentals.length?` · ${f.rentals.length} rentals`:""}</small><ArrowRight size={20}/></div></button>)}</div>{!matches.length&&load!=="loading"&&<p>No matching equipment found. <a href={routeHref("/parts")}>Search the model and part finder.</a></p>}</div>;
 
   const partMode=mode==="parts"||mode==="repair";
   const hasSelection=Boolean(selectedProduct||selectedModel||selectedRental);
   const selectionValue=selectedRental?"asset:"+selectedRental.id:selectedModel&&modelKey?"model:"+selectedModel.key:selectedProduct?"product:"+selectedProduct.id:selectedModel?"model:"+selectedModel.key:"";
-  const clearSelection=()=>{setProductId("");setModelKey("");setRentalId("");resetSpecific();};
+  const clearSelection=()=>{if(native){go("/equipment");return;}setProductId("");setModelKey("");setRentalId("");resetSpecific();};
   const repairForm=mode==="repair"&&repairAllowed?<div className="eq-repair">{repairEligibility==="unconfirmed"&&<p className="eq-note">Repair eligibility for this exact model requires provider confirmation. This is a request for assessment, not a booking.</p>}<label>Describe the symptoms<textarea maxLength={500} rows={3} value={issue} onChange={e=>setIssue(e.target.value)} placeholder="What is happening? When did it start?"/></label>{assembly&&<p>Reported area: <strong>{assembly}</strong>{part?" · "+part.name:""}</p>}<a className="eq-primary" href={routeHref(machineRepairHref(selectedModel?.equipmentType||selectedProduct?.name||selectedRental?.name||family.name,selectedModel?modelName(selectedModel):selectedProduct?.sku||"",assembly,issue,branch,part?part.name+" ("+part.partNumber+")":undefined))}>Continue to repair request<ArrowRight size={18}/></a><p className="eq-note">Review your request before submitting. This is not a diagnosis.</p></div>:null;
   return <div className="eq-workspace">
     <div className="eq-top"><button type="button" className="eq-back" onClick={()=>{selectFamily("");setQuery("");}}><ArrowLeft size={17}/> All equipment</button><span><MapPin size={16}/> {branch}</span></div>
@@ -291,8 +330,8 @@ export default function EquipmentWorkspace(){
         <EquipmentVisual family={family.name} name={machine} mode={mode} photo={visual} productId={exactProduct?.id} diagram={exactProduct?.equipmentDiagram} model={selectedModel} assembly={assembly} representativePhoto={!exactVisual} onAssembly={name=>{setAssembly(name);setPart(undefined);window.requestAnimationFrame(()=>{const node=document.querySelector(".eq-explorer-detail");if(node&&node.getBoundingClientRect().top>window.innerHeight-145)node.scrollIntoView({block:"nearest",behavior:"auto"});});}}/>
       </div>
       {partMode&&selectedModel&&selectedModel.parts.length?<PartExplorer model={selectedModel} assembly={assembly} setAssembly={setAssembly} part={part} setPart={setPart} repair={mode==="repair"} connected={connected}>{repairForm}</PartExplorer>:<section className="eq-main" aria-label={mode+" workspace"}>
-        {mode==="buy"&&<><div className="eq-content-heading"><h2>{selectedProduct&&selectedProduct.purchasable!==false?"Purchase this model":"Models available to purchase"}</h2><p>{selectedProduct&&selectedProduct.purchasable!==false?"Check branch stock and review the exact product.":"Choose a catalogue item to check stock by branch."}</p></div>{selectedProduct&&selectedProduct.purchasable!==false?<><div className="eq-buy-detail"><h3>{selectedProduct.name}</h3><p>{selectedProduct.description}</p>{connected&&selectedProduct.price>0?<strong>{fmt(selectedProduct.price,selectedProduct.currency)}</strong>:<span>Price requires live provider verification</span>}<a className="eq-primary" href={routeHref("/product/"+encodeURIComponent(selectedProduct.id))}>View product and purchase <ArrowRight size={18}/></a></div><BranchAvailability key={selectedProduct.id} productId={selectedProduct.id} connected={connected}/></>:purchaseModels.length?<div className="eq-offers">{purchaseModels.map(p=><button key={p.id} className="eq-offer" type="button" onClick={()=>selectProduct(p)}><img src={p.image} alt=""/><span><strong>{p.name}</strong><small>{p.sku}</small><small>{connected&&p.price>0?fmt(p.price,p.currency):"Price not verified"}</small></span><ChevronRight size={18}/></button>)}</div>:<div className="eq-empty">No purchase model has been linked to this equipment. <a href={routeHref("/search?q="+encodeURIComponent(machine))}>Search products</a></div>}</>}
-        {mode==="rent"&&<><div className="eq-content-heading"><h2>Rent equipment</h2><p>{exactRentals.length?"Provider-linked rental assets for this model.":selectedRental?"Selected rental asset.":"Related rental search results. These are not confirmed to be the same model."}</p></div><div className="eq-dates"><label>Pickup / start<input type="date" value={start} onChange={e=>{setStart(e.target.value);setDateError("");}}/></label><label>Return / end<input type="date" min={start||undefined} value={end} onChange={e=>{setEnd(e.target.value);setDateError("");}}/></label><label>Fulfilment<select value={fulfilment} onChange={e=>setFulfilment(e.target.value)}><option value="">Choose later</option><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label></div>{dateError&&<p role="alert">{dateError}</p>}{rentalOptions.length?<div className="eq-offers">{rentalOptions.map(r=><article className="eq-offer" key={r.id}><img src={r.image} alt=""/><span><strong>{r.name}</strong><small>{connected?r.branchAvailability:"Locations require live verification"}</small><small>{connected?r.availability+" · Dates not yet confirmed":"Sample rental asset"}</small><RentalDateCheck rental={r} start={start} end={end} connected={connected}/></span><button type="button" onClick={()=>{const problem=entryError("rent",{start,end});if(problem){setDateError(problem);return;}const p=new URLSearchParams();if(start)p.set("start",start);if(end)p.set("end",end);if(fulfilment)p.set("fulfillment",fulfilment);if(r.branchName&&isShoppingBranch(r.branchName)&&r.branchName!=="Online")p.set("branch",r.branchName);else if(branch!=="Online")p.set("branch",branch);go("/rental/"+encodeURIComponent(r.id)+"?"+p);}}>Review rental <ArrowRight size={16}/></button></article>)}</div>:<div className="eq-empty">{connected&&getRentalCatalogueStatus()!=="ready"?"The provider rental fleet has not been verified.":"No matching rental assets were returned for this machine or family."} <a href={routeHref("/rentals?q="+encodeURIComponent(family.name))}>Search rental fleet</a></div>}<p className="eq-note">Location and requested dates are confirmed by the rental provider before reservation.</p></>}
+        {mode==="buy"&&<><div className="eq-content-heading"><h2>{selectedProduct&&selectedProduct.purchasable!==false?"Purchase this model":"Models available to purchase"}</h2><p>{selectedProduct&&selectedProduct.purchasable!==false?"Check branch stock and review the exact product.":"Choose a catalogue item to check stock by branch."}</p></div>{selectedProduct&&selectedProduct.purchasable!==false?<><div className="eq-buy-detail"><h3>{selectedProduct.name}</h3><p>{selectedProduct.description}</p>{connected&&selectedProduct.price>0?<strong>{fmt(selectedProduct.price,selectedProduct.currency)}{native?" · Catalogue price":""}</strong>:<span>Price requires live provider verification</span>}<a className="eq-primary" href={routeHref("/product/"+encodeURIComponent(selectedProduct.id))}>View product and purchase <ArrowRight size={18}/></a></div><BranchAvailability key={selectedProduct.id} productId={selectedProduct.id} connected={connected}/></>:purchaseModels.length?<div className="eq-offers">{purchaseModels.map(p=><button key={p.id} className="eq-offer" type="button" onClick={()=>selectProduct(p)}><img src={p.image} alt=""/><span><strong>{p.name}</strong><small>{p.sku}</small><small>{connected&&p.price>0?fmt(p.price,p.currency):"Price not verified"}</small></span><ChevronRight size={18}/></button>)}</div>:<div className="eq-empty">No purchase model has been linked to this equipment. <a href={routeHref("/search?q="+encodeURIComponent(machine))}>Search products</a></div>}</>}
+        {mode==="rent"&&<><div className="eq-content-heading"><h2>Rent equipment</h2><p>{exactRentals.length?"Provider-linked rental assets for this model.":selectedRental?"Selected rental asset." :native?"Only exact product-linked assets are shown.":"Related rental search results. These are not confirmed to be the same model."}</p></div><div className="eq-dates"><label>Pickup / start<input type="date" value={start} onChange={e=>{setStart(e.target.value);setDateError("");}}/></label><label>Return / end<input type="date" min={start||undefined} value={end} onChange={e=>{setEnd(e.target.value);setDateError("");}}/></label><label>Fulfilment<select value={fulfilment} onChange={e=>setFulfilment(e.target.value)}><option value="">Choose later</option><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label></div>{dateError&&<p role="alert">{dateError}</p>}{rentalOptions.length?<div className="eq-offers">{rentalOptions.map(r=><article className="eq-offer" key={r.id}><img src={r.image} alt=""/><span><strong>{r.name}</strong><small>{connected?r.branchAvailability:"Locations require live verification"}</small><small>{connected?r.availability+" · Dates not yet confirmed":"Sample rental asset"}</small><RentalDateCheck rental={r} start={start} end={end} connected={connected} native={native}/></span><button type="button" onClick={()=>{const problem=entryError("rent",{start,end});if(problem){setDateError(problem);return;}const p=new URLSearchParams();if(start)p.set("start",start);if(end)p.set("end",end);if(fulfilment)p.set("fulfillment",fulfilment);if(r.branchName&&isShoppingBranch(r.branchName)&&r.branchName!=="Online")p.set("branch",r.branchName);else if(branch!=="Online")p.set("branch",branch);go("/rental/"+encodeURIComponent(r.id)+"?"+p);}}>Review rental <ArrowRight size={16}/></button></article>)}</div>:<div className="eq-empty">{connected&&(native?fleetStatus!=="ready":getRentalCatalogueStatus()!=="ready")?"The provider rental fleet has not been verified.":"No matching rental assets were returned for this machine or family."} <a href={routeHref("/rentals?q="+encodeURIComponent(family.name))}>Search rental fleet</a></div>}<p className="eq-note">Location and requested dates are confirmed by the rental provider before reservation.</p></>}
         {partMode&&<><div className="eq-content-heading"><h2>{mode==="parts"?"Find the exact part":"Identify the problem area"}</h2><p>{family.models.length&&!selectedModel?"Select an exact fitment model using the model selector above.":mode==="repair"&&exactProduct?.equipmentDiagram?.hotspots.length?"Select a highlighted area on the approved model diagram, then describe the symptoms.":"No model-specific assembly data has been published for this selection."}</p></div>
           {!selectedModel&&family.models.length?null:<div className="eq-empty"><p>Exact compatibility will not be guessed.</p><a href={routeHref("/parts?q="+encodeURIComponent(machine))}>Find exact model or part <ArrowRight size={16}/></a></div>}
           {repairForm}</>}

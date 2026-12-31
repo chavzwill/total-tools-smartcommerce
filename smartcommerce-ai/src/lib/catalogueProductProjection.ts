@@ -101,6 +101,8 @@ export function toCatalogueProduct(
     price: price?.amount || 0,
     currency: price?.currency,
     indexedCataloguePrice:product.metadata?.indexedCataloguePrice===true,
+    equipmentKind:product.metadata?.equipmentKind==="machine"||product.metadata?.equipmentKind==="part"?product.metadata.equipmentKind:undefined,
+    equipmentOemClaimCount:typeof product.metadata?.equipmentOemClaimCount==="number"?product.metadata.equipmentOemClaimCount:undefined,
     stockStatus: stockText(scoped, branchId, branchName),
     badge: product.rentable ? "Rental offered" : "Connected item",
     image: actualImage||fallbackImage,

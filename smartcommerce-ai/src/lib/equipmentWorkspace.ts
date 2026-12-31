@@ -106,7 +106,7 @@ export function isEquipmentProduct(product: Product) {
   const recordType=explicit(specs,["item type","product type","record type","catalog type","producttype"]);
   if(/\b(service|labour|labor)\b/i.test(recordType))return false;
   const part=Boolean(explicit(specs,["oem part number","manufacturer part number","part number","compatible models","compatible model","fits models","fits model"])) || /\b(parts?|spares?|replacement|component)\b/i.test(explicit(specs,["item type","product type","record type","catalog type"])+" "+product.category);
-  return !part&&product.equipmentIntelligenceStatus!=="conflict"&&(Boolean(product.rentable)||product.repairable===true||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
+  return !part&&product.equipmentIntelligenceStatus!=="conflict"&&(product.equipmentKind==="machine"||Boolean(product.rentable)||product.repairable===true||Boolean(explicit(specs,["equipment type","machine type","equipment family","machine family","equipment model","machine model"])));
 }
 
 /** Discovery only, never a model/asset compatibility relationship. */

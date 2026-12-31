@@ -130,3 +130,10 @@
 .eq-explorer-detail .eq-assemblies button:first-child{border-top:1px solid var(--eq-line)}
 .eq-assembly-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .eq-assembly-heading .eq-back{white-space:nowrap}
+
+.eq-family-card>a:first-child{display:block;color:inherit;text-decoration:none}
+.eq-family-card>a:first-child>div:last-child{display:grid;gap:5px;padding:12px 30px 5px 2px;position:relative}
+.eq-family-card>a:first-child>div:last-child>svg{position:absolute;right:4px;top:12px;color:var(--eq-green)}
+.eq-family-card>a.eq-back{display:flex;margin:8px 2px;line-height:1.4;font-size:13px}
+.eq-directory-search .eq-primary{width:auto;flex:none;white-space:nowrap;padding:8px 12px;min-height:36px}
+.eq-directory-search input{min-width:0}

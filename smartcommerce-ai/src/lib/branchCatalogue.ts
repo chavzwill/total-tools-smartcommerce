@@ -100,7 +100,7 @@ export async function loadBranchCatalogue(branch: ShoppingBranch): Promise<Branc
   };
 }
 export type IndexedBranchCatalogueRequest={
-  search?:string; categoryId?:string; brand?:string; rentable?:true; sort:"best"|"name"; cursor?:string; snapshotRevision?:string;
+  equipmentKind?:"machine"|"part"; search?:string; categoryId?:string; brand?:string; rentable?:true; sort:"best"|"name"; cursor?:string; snapshotRevision?:string;
 };
 export type IndexedBranchCatalogueResult=
   |{success:true;data:BranchCatalogueSnapshot&{providerCategories:ProductCategory[];snapshotRevision:string;nextCursor?:string;total?:number}}
@@ -129,4 +129,15 @@ export async function loadIndexedBranchCatalogue(branch:ShoppingBranch,query:Ind
     return stock.success?stock.data.filter(item=>String(item.productId)===String(product.id)&&String(item.branchId)===branchId):undefined;
   }):page.items.map(()=>undefined);
   return {success:true,data:{products:page.items.map((p,i)=>toCatalogueProduct(p,categoryMap,inventory[i],branchId,branchName,fallbackImage)),categories:providerCategories.map(c=>toCatalogueCategory(c,fallbackImage)),providerCategories,snapshotRevision:page.snapshotRevision,nextCursor:page.hasNextPage?page.nextCursor:undefined,total:page.total,branchId,branchName}};
+}
+
+/** One complete, provider-certified model closure. Never derive compatibility from a discovery page. */
+export async function loadEquipmentFitment(productId:string,modelKey:string){
+  const params=new URLSearchParams({discoveryMode:"fitment-v1",...(productId?{fitmentProductId:productId}:{fitmentModelKey:modelKey})});
+  const [r,c]=await Promise.all([api.get<PlatformPage<CommerceProduct>>("/platform/products?"+params),api.get<PlatformPage<ProductCategory>>("/platform/categories")]);
+  if(!r.success)return {success:false as const,message:r.error.message};
+  const page=r.data;
+  if(page.discoveryMode!=="fitment-v1"||!page.snapshotRevision||page.hasNextPage!==false||!Array.isArray(page.items)||page.items.length>512||modelKey&&modelKey!==page.fitmentModelKey||productId&&!page.items.some(p=>p.id===productId&&p.metadata?.equipmentKind==="machine"))return {success:false as const,message:"The exact equipment relationship could not be verified."};
+  const categories=new Map((c.success?c.data.items:[]).map(v=>[String(v.id),v]));
+  return {success:true as const,data:{products:page.items.map(p=>toCatalogueProduct(p,categories,undefined,undefined,undefined,fallbackImage)),modelKey:page.fitmentModelKey??null}};
 }

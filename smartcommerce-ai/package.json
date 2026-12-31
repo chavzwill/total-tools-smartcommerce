@@ -43,7 +43,7 @@
     "test:quote-pricing": "node tests/quote-pricing-runtime-regression.mjs",
     "test:intent-workspace": "node tests/intent-workspace-regression.mjs",
     "test:voice-experience": "node tests/voice-experience-regression.mjs",
-    "test:future-workspace": "node tests/future-workspace-regression.mjs && node tests/equipment-visual-regression.mjs && node tests/equipment-intelligence-regression.mjs && node tests/indexed-provider-regression.mjs"
+    "test:future-workspace": "node tests/future-workspace-regression.mjs && node tests/equipment-visual-regression.mjs && node tests/equipment-intelligence-regression.mjs && node tests/indexed-provider-regression.mjs && node tests/indexed-equipment-regression.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",

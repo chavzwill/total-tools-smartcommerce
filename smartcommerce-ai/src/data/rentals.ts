@@ -18,7 +18,7 @@ import {
   createSmartCommercePlatformApi,
   type ApiClientOptions,
 } from "../apiClient";
-import { getCommerceDataMode } from "./providerMode";
+import { indexedEquipmentEnabled,getCommerceDataMode } from "./providerMode";
 import {
   getPhysicalShoppingBranch,
   SHOPPING_BRANCH_CHANGED_EVENT,
@@ -152,7 +152,7 @@ const providerAvailabilityLabel = (asset: RentalAsset) => {
   }
 };
 
-const mapPlatformRentalAsset = (
+export const mapPlatformRentalAsset = (
   asset: RentalAsset,
   product?: CommerceProduct,
   branchName?: string,
@@ -467,10 +467,12 @@ export const getRentalById = (id: string) =>
   rentalDataProvider.getSnapshot().find((rental) => rental.id === id);
 
 if (typeof window !== "undefined" && getCommerceDataMode() === "connected") {
-  window.setTimeout(() => {
-    void rentalDataProvider.refresh();
-  }, 0);
-  window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT, () => {
-    void rentalDataProvider.refresh();
-  });
+  // The native machine workspace performs exact asset queries. Avoid an eager
+  // fleet-wide snapshot solely because the shared rental module was imported.
+  const refreshForRoute=()=>{
+    if(!indexedEquipmentEnabled()||window.location.hash.slice(1).split("?")[0]==="/rentals")void rentalDataProvider.refresh();
+  };
+  window.setTimeout(refreshForRoute,0);
+  window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT,refreshForRoute);
+  if(indexedEquipmentEnabled())window.addEventListener("hashchange",refreshForRoute);
 }

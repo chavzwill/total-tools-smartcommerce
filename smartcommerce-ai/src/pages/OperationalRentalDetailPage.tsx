@@ -1,16 +1,18 @@
 import { BatteryCharging, CalendarDays, CheckCircle2, HardHat, Loader2, MapPin, PackagePlus, Sparkles, Truck } from "lucide-react";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Container from "../components/shared/Container";
 import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
 import { entryError } from "../lib/serviceEntry";
-import { getCommerceDataMode } from "../data/providerMode";
-import { createRentalReservationWithPlatform, getRentalById } from "../data/rentals";
+import { indexedEquipmentEnabled,getCommerceDataMode } from "../data/providerMode";
+import { createRentalReservationWithPlatform, getRentalById,mapPlatformRentalAsset } from "../data/rentals";
 import { getCustomerAccount } from "../lib/customerAccount";
 import { money } from "../lib/format";
 import { go, getRoute, routeHref } from "../lib/router";
 import { trackCustomerRental } from "../services/customerRentalsClient";
 import { company } from "../styles/theme";
-import type { RentalAddOn } from "../types";
+import {createApiClient} from "../apiClient";
+import type {Branch,CommerceProduct,RentalAsset} from "../platform";
+import type { RentalAddOn,RentalItem } from "../types";
 import "../styles/rental-addons.css";
 
 type FulfillmentMode = "pickup" | "delivery" | "unspecified";
@@ -99,19 +101,41 @@ function addOnIcon(addOn: RentalAddOn) {
   return <PackagePlus size={20} aria-hidden="true" />;
 }
 
-export default function OperationalRentalDetailPage({ id }: { id: string }) {
+export default function OperationalRentalDetailPage({id}:{id:string}){
+  return indexedEquipmentEnabled()?<ExactRentalEntry key={id} id={id}/>:<RentalDetail key={id} id={id}/>;
+}
+function ExactRentalEntry({id}:{id:string}){
+  const [state,setState]=useState<{loading:boolean;item?:RentalItem}>({loading:true});
+  useEffect(()=>{let alive=true;const api=createApiClient();
+    void (async()=>{
+      try{
+        const a=await api.get<RentalAsset>("/platform/rentals/assets/"+encodeURIComponent(id));
+        if(!a.success||a.data.id!==id||a.data.metadata?.source!=="provider-service-v1"||!a.data.productId||!a.data.branchId)throw Error();
+        const [p,b]=await Promise.all([api.get<CommerceProduct>("/platform/products/"+encodeURIComponent(a.data.productId)),api.get<Branch[]>("/platform/branches")]);
+        const branches=b.success?b.data.filter(x=>x.active&&x.id===a.data.branchId):[];
+        if(branches.length!==1)throw Error();
+        const product=p.success&&p.data.id===a.data.productId&&p.data.active?p.data:undefined;
+        if(alive)setState({loading:false,item:mapPlatformRentalAsset(a.data,product,branches[0].name)});
+      }catch{if(alive)setState({loading:false});}
+    })();return()=>{alive=false;};
+  },[id]);
+  if(state.loading)return <p role="status">Confirming this rental asset and its location…</p>;
+  if(!state.item)return <div className="demo-empty"><h1>Rental availability not verified</h1><a href={routeHref("/rentals")}>Return to rental fleet</a></div>;
+  return <RentalDetail id={id} exactRental={state.item}/>;
+}
+function RentalDetail({id,exactRental}:{id:string;exactRental?:RentalItem}){
   const connected=getCommerceDataMode()==="connected";
-  const foundRental = getRentalById(id);
+  const foundRental = exactRental||getRentalById(id);
   const query = useMemo(readQuery, []);
   const savedDraft = useMemo(() => readSavedRentalDraft(id), [id]);
   const extensionOf = query.get("extensionOf") || savedDraft?.extensionOf || "";
   const [reservation, setReservation] = useState<ReservationDraft>(() => {
     const fresh = query.has("start") || query.has("end") || query.has("branch") || query.has("fulfillment");
-    if (savedDraft?.reservation && !fresh) return savedDraft.reservation;
+    if (savedDraft?.reservation && !fresh) return {...savedDraft.reservation,...(exactRental?{branch:exactRental.branchName||""}:{})};
     return {
     startDate: query.get("start") || "",
     endDate: query.get("end") || "",
-    branch: query.get("branch") || preferredPhysicalBranch(),
+    branch: exactRental?exactRental.branchName||"":query.get("branch") || preferredPhysicalBranch(),
     fulfillment: (query.get("fulfillment") === "delivery" || query.get("fulfillment") === "pickup" ? query.get("fulfillment") : "unspecified") as FulfillmentMode,
     fullName: savedDraft?.reservation.fullName || "",
     email: savedDraft?.reservation.email || "",
@@ -170,6 +194,7 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
       setError("Choose a branch, rental dates, and pickup or delivery before requesting this reservation.");
       return;
     }
+    if(exactRental&&reservation.branch!==exactRental.branchName){setError("The selected location must match the verified rental asset.");return;}
     if (reservation.endDate < reservation.startDate) { setError("End date must be on or after start date."); return; }
 
     setSubmitting(true); setError("");
@@ -257,7 +282,7 @@ export default function OperationalRentalDetailPage({ id }: { id: string }) {
         <form id="rental-reservation" className="rental-detail-next__reservation" onSubmit={submitReservation}>
           <header><span>{extensionOf ? "Rental extension" : "Reservation"}</span><h2>{extensionOf ? "Choose the new return period." : "Choose the details for your job."}</h2><p>{extensionOf ? "Your current rental stays unchanged until Total Tools accepts the extension request." : "We only show a confirmation after the rental request is accepted."}</p></header>
           <div className="rental-detail-next__reservation-grid">
-            <label>Branch<select required value={reservation.branch} onChange={(event) => setReservation((prev) => ({ ...prev, branch: event.target.value }))}><option value="">Select branch</option>{company.branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select></label>
+            <label>Branch<select required value={reservation.branch} onChange={(event) => setReservation((prev) => ({ ...prev, branch: event.target.value }))}><option value="">Select branch</option>{(exactRental?[{name:exactRental.branchName||""}]:company.branches).map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}</select></label>
             <label>{extensionOf ? "Extension starts" : "Start date"}<input type="date" required value={reservation.startDate} onChange={(event) => setReservation((prev) => ({ ...prev, startDate: event.target.value }))} /></label>
             <label>{extensionOf ? "New return date" : "End date"}<input type="date" required value={reservation.endDate} onChange={(event) => setReservation((prev) => ({ ...prev, endDate: event.target.value }))} /></label>
             <label>Pickup or delivery<select required value={reservation.fulfillment} onChange={(event) => setReservation((prev) => ({ ...prev, fulfillment: event.target.value as FulfillmentMode }))}><option value="unspecified">Choose</option><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label>

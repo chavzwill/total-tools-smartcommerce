@@ -129,7 +129,7 @@ export type FitmentPartNode = {
   children: FitmentPartNode[];
 };
 
-function modelKey(brand: string, equipmentType: string, model: string, variant = "") {
+export function modelKey(brand: string, equipmentType: string, model: string, variant = "") {
   return [brand, equipmentType, model, variant].map(normalize).join("::");
 }
 
@@ -137,7 +137,7 @@ function partIdentity(part: FitmentPart) {
   return `${part.product?.id || "reference"}::${normalize(part.partNumber)}::${normalize(part.assembly)}`;
 }
 
-export function buildPartsFitmentIndex(products: Product[], references: ReferenceFitmentModel[] = []): PartsFitmentIndex {
+export function buildPartsFitmentIndex(products: Product[], references: ReferenceFitmentModel[] = [], scopedModelKey?:string): PartsFitmentIndex {
   const models = new Map<string, EquipmentModelFitment>();
 
   const ensureModel = (brand: string, equipmentType: string, model: string, variant = "") => {
@@ -202,7 +202,7 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
       if (part.product) return;
       const key = `${normalize(fitment.brand)}::${normalize(part.partNumber)}`;
       const matches = commercePartsByIdentity.get(key) || [];
-      if (matches.length !== 1||matches[0].equipmentIntelligenceStatus==="conflict") return;
+      if (matches.length !== 1||matches[0].equipmentIntelligenceStatus==="conflict"||scopedModelKey!==undefined) return;
       fitment.parts[index] = { ...part, product: matches[0] };
     });
   });
@@ -239,7 +239,7 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
       // if more than one catalogue product claims the same brand/OEM.
       const oem=readFirst(product,PART_NUMBER_FIELDS);
       const identity=oem?`${normalize(brand)}::${normalize(oem)}`:"";
-      if(identity&&(commercePartsByIdentity.get(identity)?.length||0)>1)part.product=undefined;
+      if(identity&&(commercePartsByIdentity.get(identity)?.length||0)>1||scopedModelKey!==undefined&&(!identity||product.equipmentOemClaimCount!==1))part.product=undefined;
       targetModels.forEach((model) => {
         const fitment = ensureModel(brand, equipmentType, model, variant);
         const claimKey=fitment.key+"::"+normalize(part.partNumber)+"::"+normalize(part.assembly);
@@ -274,7 +274,7 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
     }
   });
 
-  const modelList = Array.from(models.values())
+  const modelList = Array.from(models.values()).filter(m=>scopedModelKey===undefined||m.key===scopedModelKey)
     .map((fitment) => ({
       ...fitment,
       machineProducts: [...fitment.machineProducts].sort((a, b) => a.name.localeCompare(b.name)),

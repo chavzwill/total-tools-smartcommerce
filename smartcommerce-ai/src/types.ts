@@ -8,6 +8,8 @@ export type Product = {
   price: number;
   currency?: string;
   indexedCataloguePrice?:boolean;
+  equipmentKind?:"machine"|"part";
+  equipmentOemClaimCount?:number;
   stockStatus: string;
   badge: string;
   image: string;

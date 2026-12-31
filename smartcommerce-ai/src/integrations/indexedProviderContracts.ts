@@ -21,16 +21,17 @@ const sameScope=(actual:unknown,expected:RecordValue)=>{
 const scopeFor=(context:PosAdapterContext)=>({businessAccountId:context.businessAccountId,providerId:context.providerId});
 const validContext=(context:PosAdapterContext)=>id(context.businessAccountId)&&id(context.providerId);
 
-export type IndexedCatalogueQuery={pageSize:number;search?:string;categoryId?:string;brand?:string;branchId?:string;sku?:string;barcode?:string;rentable?:true;sort:"best"|"name";cursor?:string;snapshotRevision?:string};
+export type IndexedCatalogueQuery={pageSize:number;equipmentKind?:"machine"|"part";search?:string;categoryId?:string;brand?:string;branchId?:string;sku?:string;barcode?:string;rentable?:true;sort:"best"|"name";cursor?:string;snapshotRevision?:string};
 export function normalizeIndexedCatalogueQuery(query:ProductSearchQuery):IndexedCatalogueQuery|undefined{
   const size=query.pageSize===undefined?24:parsedWhole(query.pageSize,1,48);
   const sort=query.sort??"best";
   if(!size||!["best","name"].includes(sort)||!safeScope(query.categoryId)||!safeScope(query.brand)||!safeScope(query.branchId)||!safeScope(query.sku)||!safeScope(query.barcode)||query.includeInactive!==undefined||query.tags!==undefined||query.page!==undefined||query.metadata!==undefined)return;
+  if(query.fitmentProductId!==undefined||query.fitmentModelKey!==undefined||query.equipmentKind!==undefined&&!["machine","part"].includes(query.equipmentKind))return;
   if(query.search!==undefined&&!label(query.search,300))return;
   if(Boolean(query.cursor)!==Boolean(query.snapshotRevision)||query.cursor!==undefined&&!token(query.cursor)||query.snapshotRevision!==undefined&&!token(query.snapshotRevision))return;
   const rent=query.rentable as unknown;
   if(rent!==undefined&&rent!==true&&rent!=="true")return;
-  return {pageSize:size,sort,...(query.search?{search:query.search}:{}),...(query.categoryId?{categoryId:query.categoryId}:{}),...(query.brand?{brand:query.brand}:{}),...(query.branchId?{branchId:query.branchId}:{}),...(query.sku?{sku:query.sku}:{}),...(query.barcode?{barcode:query.barcode}:{}),...(rent?{rentable:true}:{}),...(query.cursor?{cursor:query.cursor,snapshotRevision:query.snapshotRevision}: {})};
+  return {pageSize:size,sort,...(query.equipmentKind?{equipmentKind:query.equipmentKind}:{}),...(query.search?{search:query.search}:{}),...(query.categoryId?{categoryId:query.categoryId}:{}),...(query.brand?{brand:query.brand}:{}),...(query.branchId?{branchId:query.branchId}:{}),...(query.sku?{sku:query.sku}:{}),...(query.barcode?{barcode:query.barcode}:{}),...(rent?{rentable:true}:{}),...(query.cursor?{cursor:query.cursor,snapshotRevision:query.snapshotRevision}: {})};
 }
 export function indexedCatalogueScope(context:PosAdapterContext,query:IndexedCatalogueQuery){
   return {...scopeFor(context),...query};
@@ -43,14 +44,14 @@ export function parseIndexedCataloguePage(payload:unknown,context:PosAdapterCont
   for(const value of envelope.items){
     const row=record(value);
     // Native mode never assumes the legacy default of "active/published".
-    if(!row||!id(row.id)||!id(row.sku)||!label(row.name,500)||![true,1].includes(row.active as boolean|number)||![true,1].includes(row.online_available as boolean|number)||query.branchId&&row.branch_id!==query.branchId||query.categoryId&&row.category_id!==query.categoryId||query.sku&&row.sku!==query.sku||query.barcode&&row.barcode!==query.barcode||seen.has(row.id))return invalid();
+    if(!row||!id(row.id)||!id(row.sku)||!label(row.name,500)||![true,1].includes(row.active as boolean|number)||![true,1].includes(row.online_available as boolean|number)||(query.branchId?row.branch_id!==query.branchId:row.branch_id!==undefined)||query.categoryId&&row.category_id!==query.categoryId||query.sku&&row.sku!==query.sku||query.barcode&&row.barcode!==query.barcode||seen.has(row.id))return invalid();
     const mapped=mapProduct(row);
-    if(!mapped||mapped.id!==row.id||mapped.businessAccountId!==context.businessAccountId||mapped.active!==true||query.brand&&mapped.brand!==query.brand||query.rentable&&mapped.rentable!==true)return invalid();
+    if(!mapped||mapped.id!==row.id||mapped.businessAccountId!==context.businessAccountId||mapped.active!==true||query.brand&&mapped.brand!==query.brand||query.rentable&&mapped.rentable!==true||query.equipmentKind&&row.equipment_kind!==query.equipmentKind)return invalid();
     seen.add(row.id);
     // A published index revision proves discovery membership, not live stock.
     // Every physical-branch stock claim must come from a fresh exact lookup.
     const {branchStockId:_branchStockId,branchStockQty:_branchStockQty,branchMinStock:_branchMinStock,...metadata}=mapped.metadata||{};
-    items.push({...mapped,metadata:{...metadata,indexedCatalogueRevision:envelope.snapshotRevision,indexedCataloguePrice:true}});
+    items.push({...mapped,metadata:{...metadata,indexedCatalogueRevision:envelope.snapshotRevision,indexedCataloguePrice:true,...(query.equipmentKind?{equipmentKind:query.equipmentKind}:{})}});
   }
   return {success:true,data:{items,hasNextPage:envelope.hasNextPage,nextCursor:envelope.nextCursor as string|undefined,snapshotRevision:envelope.snapshotRevision,discoveryMode:"indexed-v1",pageSize:query.pageSize,total:envelope.total as number|undefined}};
 }
@@ -118,3 +119,59 @@ export function parseRepairCatalogue(payload:unknown,context:PosAdapterContext):
 }
 export const unsupportedIndexed=()=>fail<PlatformPage<CommerceProduct>>("INDEXED_CATALOGUE_NOT_CONFIGURED","Indexed catalogue discovery is not enabled for this provider.");
 export const invalidProviderQuery=<T>()=>fail<T>("INVALID_PROVIDER_QUERY","The provider request contains invalid or unsupported discovery parameters.");
+
+// Strict canonical model key. Empty variant is distinct from every named variant.
+const fitmentNorm=(value:string)=>value.trim().toLowerCase().replace(/\s+/g," ");
+const fitmentField=(value:unknown):value is string=>label(value,200)&&!value.includes("::");
+const fitmentKey=(brand:unknown,family:unknown,model:unknown,variant:unknown="")=>
+  fitmentField(brand)&&fitmentField(family)&&fitmentField(model)&&(variant===""||fitmentField(variant))?[brand,family,model,variant].map(v=>fitmentNorm(v as string)).join("::"):undefined;
+const validFitmentKey=(key:unknown):key is string=>{
+  if(typeof key!=="string"||key.length>806)return false;
+  const [brand,family,model,variant,...rest]=key.split("::");
+  return rest.length===0&&variant!==undefined&&fitmentKey(brand,family,model,variant)===key;
+};
+export function normalizeEquipmentFitmentQuery(q:ProductSearchQuery){
+  if(Object.keys(q).some(k=>!["discoveryMode","fitmentProductId","fitmentModelKey"].includes(k)))return;
+  if(Boolean(q.fitmentProductId)===Boolean(q.fitmentModelKey)||q.fitmentProductId!==undefined&&!id(q.fitmentProductId)||q.fitmentModelKey!==undefined&&!validFitmentKey(q.fitmentModelKey))return;
+  return q.fitmentProductId?{fitmentProductId:q.fitmentProductId}:{fitmentModelKey:q.fitmentModelKey!};
+}
+type FitmentQuery=NonNullable<ReturnType<typeof normalizeEquipmentFitmentQuery>>;
+const compatibleList=(v:unknown)=>typeof v==="string"?v.split(/[,;|\n]+/).map(x=>x.trim()).filter(Boolean):[];
+export function parseEquipmentFitment(payload:unknown,context:PosAdapterContext,query:FitmentQuery,mapProduct:(row:RecordValue)=>CommerceProduct|undefined):PlatformApiResult<PlatformPage<CommerceProduct>>{
+  const e=record(payload);
+  if(!validContext(context)||!e||e.schemaVersion!==1||!sameScope(e.scope,serviceScope(context,query))||!token(e.snapshotRevision)||e.complete!==true||!(e.modelKey===null||validFitmentKey(e.modelKey))||query.fitmentModelKey&&e.modelKey!==query.fitmentModelKey||!Array.isArray(e.items)||e.items.length>512||!Array.isArray(e.oemClaims)||e.oemClaims.length>512)return invalid();
+  const claims=new Map<string,number>();
+  for(const value of e.oemClaims){
+    const c=record(value);
+    if(!c||!fitmentField(c.brand)||!fitmentField(c.partNumber)||!whole(c.count,1,Number.MAX_SAFE_INTEGER))return invalid();
+    const key=fitmentNorm(c.brand)+"::"+fitmentNorm(c.partNumber);
+    if(claims.has(key))return invalid();claims.set(key,c.count);
+  }
+  const seen=new Set<string>(),used=new Map<string,number>(),items:CommerceProduct[]=[];
+  let rootFound=false;
+  for(const value of e.items){
+    const row=record(value);
+    if(!row||!id(row.id)||!id(row.sku)||!label(row.name,500)||seen.has(row.id)||row.branch_id!==undefined||![true,1].includes(row.active as boolean|number)||![true,1].includes(row.online_available as boolean|number)||!["machine","part"].includes(String(row.equipment_kind)))return invalid();
+    const mapped=mapProduct(row);
+    if(!mapped||mapped.id!==row.id||mapped.businessAccountId!==context.businessAccountId||!mapped.active||mapped.metadata?.equipmentIntelligenceStatus==="conflict")return invalid();
+    const a=mapped.attributes||{},brand=a.Brand,family=a["Equipment Family"],variant=a["Model Variant"]??"";
+    const machine=row.equipment_kind==="machine";
+    if(machine){
+      if(fitmentKey(row.brand_name,row.equipment_family,row.model_number,row.model_variant??"")!==(e.modelKey??undefined))return invalid();
+      if(a["Manufacturer Part Number"]||a["Compatible Models"]||a["Item Type"]!=="machine"||fitmentKey(brand,family,a.Model,variant)!==(e.modelKey??undefined))return invalid();
+      if(row.id===query.fitmentProductId)rootFound=true;
+    }else{
+      if(!e.modelKey||!fitmentField(row.brand_name)||!fitmentField(row.manufacturer_part_number)||!fitmentField(brand)||fitmentNorm(row.brand_name)!==fitmentNorm(brand)||!fitmentField(a["Manufacturer Part Number"])||fitmentNorm(row.manufacturer_part_number)!==fitmentNorm(a["Manufacturer Part Number"])||!compatibleList(row.compatible_models).some(m=>fitmentKey(row.brand_name,row.equipment_family,m,row.model_variant??"")===e.modelKey)||a["Item Type"]!=="part"||!fitmentField(brand)||!fitmentField(a["Manufacturer Part Number"])||!compatibleList(a["Compatible Models"]).some(m=>fitmentKey(brand,family,m,variant)===e.modelKey))return invalid();
+    }
+    let count:number|undefined;
+    if(!machine){
+      const key=fitmentNorm(brand as string)+"::"+fitmentNorm(a["Manufacturer Part Number"] as string);
+      count=claims.get(key);if(!count)return invalid();used.set(key,(used.get(key)||0)+1);
+    }
+    seen.add(row.id);
+    const {branchStockId:_a,branchStockQty:_b,branchMinStock:_c,...meta}=mapped.metadata||{};
+    items.push({...mapped,metadata:{...meta,equipmentKind:row.equipment_kind as string,indexedCataloguePrice:true,indexedCatalogueRevision:e.snapshotRevision,...(count?{equipmentOemClaimCount:count}:{})}});
+  }
+  if(query.fitmentProductId&&!rootFound||e.modelKey===null&&items.length!==1||[...used].some(([key,count])=>count>claims.get(key)!)||claims.size!==used.size)return invalid();
+  return {success:true,data:{items,discoveryMode:"fitment-v1",fitmentModelKey:e.modelKey as string|null,snapshotRevision:e.snapshotRevision,hasNextPage:false,total:items.length}};
+}
