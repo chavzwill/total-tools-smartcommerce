@@ -2,6 +2,27 @@
 
 The public inventory and the technical model are different things. A merchant may offer a machine, parts, repairs, rentals, or a subset. An approved model reference may exist without a retail SKU. The technical graph provides identification and approved visual evidence, not commercial availability. A real machine price, stock quantity, rental asset and service eligibility remain the provider's responsibility.
 
+## Visual equipment intelligence studio
+
+The staff Operations portal now has **Equipment Intelligence** (route `#/operations/equipment-intelligence`). Access is governed by the existing POS staff inventory-edit permission. The studio does not grant a new publication permission or modify live records.
+
+For an independent local staging environment, run from the `smartcommerce-ai` directory with Node 22.17+ (SQLite support required; Node 24 recommended):
+
+```sh
+npm ci
+npm run equipment:studio
+```
+
+Open the exact loopback link printed by the server. The per-launch token is private; do not share it, expose the port, or deploy the local server publicly. This local mode is independent of the POS login and must only run on an authorized operator's computer.
+
+1. Import the public provider export (up to 100 MB / 500,000 projection rows). Only the allowlisted public fields and scalar values are accepted. The staff portal checks the tenant/provider scope. The raw inventory is handled by a browser worker and is not uploaded to the retailer website.
+2. Create or resume a technical model review. Enter exact model identity, source evidence, components and assembly relationships. Use licensed local PNG/JPEG/WebP images for placement previews, or explicitly load approved hosted images. Enter approved HTTPS image URLs for the assembled and exploded evidence that will be published. Local image previews are not hosted or included in the review file. Click the selected exploded image or enter percentage coordinates to position named assembly hotspots.
+3. Search actual published online IDs/SKUs and confirm explicit model/part identity. The worker calculates the same SHA-256 fingerprint used by the provider publisher. No automatic compatibility approval.
+4. Run a complete audit, resolve blocked links, give the review a unique approval revision, and attest to evidence accuracy and rights. Export the reviewed JSON or a resumable draft. Any model, link or catalogue change invalidates the final audit.
+5. In the **localhost-only studio**, build a staging index after validation and download the actual SQLite catalogue. The local server rechecks scope, review, attestation and public fields before transactional publication. Its private temporary directory is printed at startup. Download and retain the index as appropriate; stop the server with Ctrl+C. Invalid publications preserve the previous index. In the staff portal, hand the reviewed package to the already authorized POS operator for the CLI/provider workflow below instead.
+
+No live inventory, real service availability, customer accounts, prices, reservations, POS publication or live storefront deployment is affected by the studio. A real provider export and authorized manufacturer assets are needed for retailer acceptance; local regression tests use synthetic inputs, not retailer data.
+
 ## Retailer workflow
 
 Use merchant-authorized manufacturer/distributor documentation and licensed images. Do not collect unapproved source material or assume that similarly named machines are compatible.
@@ -76,5 +97,5 @@ Same tenant/revision/opt-in as indexed equipment. The existing exact fitment res
 - Atomic publication of catalogue records, technical model graph, model search index and coverage audit. Prior revision remains intact if validation fails. The local audit stores source and approval revision and numeric coverage metrics, not reviewer identity or private raw exports. It does not constitute source-document licensing or signature verification.
 - No auto-inferred model, part, repair eligibility, price, stock or reservation. Explicit proof is required. The technical reference can list components not in stock, which remain reference-only; do not label them "out of stock" unless provider stock evidence exists.
 - Each reference graph permits up to 1,024 technical parts and 750 KB serialized data; commercial closure still capped at 512. Oversized records fail, never truncate. For very large machines, implement certified assembly-level paging. The reference index publishes full snapshots; a live production provider should implement incremental publication and certification.
-- The CLI consumes an already approved public JSON export in memory. Larger production catalogues should use provider-side staging tables and transactional streaming ingestion. There is no merchant-admin web UI or real POS connection in this milestone.
+- The CLI consumes an already approved public JSON export in memory. Larger production catalogues should use provider-side staging tables and transactional streaming ingestion. The Equipment Intelligence Studio now supports local review. A live POS connection and provider publication certification are still required.
 - Existing environment-variable overlay remains compatible, but the approved graph and model directory remove the need to duplicate the same diagram in every SKU record.

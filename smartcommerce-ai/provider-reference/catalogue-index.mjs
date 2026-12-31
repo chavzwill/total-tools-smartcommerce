@@ -4,7 +4,7 @@ import {validateModelReference,exactModelKey} from "../src/lib/modelReference.mj
 import { DatabaseSync } from "node:sqlite";
 import { createHmac,randomBytes,timingSafeEqual } from "node:crypto";
 
-const keys=["id","sku","name","active","online_available","category_id","brand_name","model_number","manufacturer_part_number","description","image_path","price","tax_rate","is_rental","is_service","rentable","repairable","branch_id","branch_stock_qty","branch_min_stock","barcode","equipment_family","model_variant","compatible_models","assembly","parent_part_number","diagram_reference","equipment_kind"];
+import {publicProjectionKeys as keys} from "../src/lib/equipmentPublicProjection.mjs";
 const validText=(v,n=200)=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
 const norm=v=>String(v??"").toLowerCase();
 const fitmentNorm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");

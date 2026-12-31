@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Loader2, LogIn, LogOut, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import GuidedMode from "../components/guidance/GuidedMode";
 import OperationsWorkspace, { type OperationsSection } from "../components/operations/OperationsWorkspace";
@@ -19,6 +19,7 @@ import {
   type StaffIdentity,
 } from "../lib/staffOperations";
 import "../styles/operations-workspace.css";
+const EquipmentIntelligenceStudio=lazy(()=>import("../components/operations/equipment/EquipmentIntelligenceStudio"));
 
 type ResourceState = { loading: boolean; data?: unknown; error?: string };
 type DashboardState = { activeWorkOrders: any[]; awaitingPayment: any[]; activeTasks: any[] };
@@ -40,9 +41,10 @@ function hasPermission(staff: StaffIdentity, key: string, parent?: string) {
 
 function can(staff: StaffIdentity, section: OperationsSection) {
   if (section === "overview") return true;
+  if (section === "equipment-intelligence") return hasPermission(staff,"inventory_edit","inventory");
   if (section === "courier-security") return ["couriers_verify", "couriers_payments", "couriers_pickup"].some(p => staff.permissions[p] === true);
   if (section === "couriers") return staff.permissions.couriers_manage === true;
-  const key: Record<Exclude<OperationsSection, "overview" | "couriers" | "courier-security">, string> = {
+  const key: Record<Exclude<OperationsSection, "overview" | "couriers" | "courier-security" | "equipment-intelligence">, string> = {
     pos: "pos", repairs: "work_orders", technicians: "work_orders", inventory: "inventory",
     purchasing: "purchasing", quotes: "quotations", reports: "reports",
   };
@@ -62,13 +64,14 @@ function listFromPayload(value: unknown): unknown[] {
 
 export default function OperationsPortalPage() {
   const [staff, setStaff] = useState<StaffIdentity | null>(null);
+  const [studioUnsaved,setStudioUnsaved]=useState(false);
   const [checking, setChecking] = useState(true);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
   const [authError, setAuthError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [section, setSection] = useState<OperationsSection>(window.location.hash.startsWith("#/operations/courier-security") ? "courier-security" : window.location.hash.startsWith("#/operations/couriers") ? "couriers" : "overview");
+  const [section, setSection] = useState<OperationsSection>(window.location.hash.startsWith("#/operations/equipment-intelligence") ? "equipment-intelligence" : window.location.hash.startsWith("#/operations/courier-security") ? "courier-security" : window.location.hash.startsWith("#/operations/couriers") ? "couriers" : "overview");
   const [resource, setResource] = useState<ResourceState>({ loading: false });
   const [dashboard, setDashboard] = useState<DashboardState>(emptyDashboard);
   const [dashboardError, setDashboardError] = useState("");
@@ -81,7 +84,7 @@ export default function OperationsPortalPage() {
 
   const allowedSections = useMemo(() => {
     if (!staff) return ["overview"] as OperationsSection[];
-    return (["overview", "pos", "repairs", "technicians", "inventory", "purchasing", "quotes", "reports", "couriers", "courier-security"] as OperationsSection[]).filter((candidate) => can(staff, candidate));
+    return (["overview", "pos", "repairs", "technicians", "inventory", "equipment-intelligence", "purchasing", "quotes", "reports", "couriers", "courier-security"] as OperationsSection[]).filter((candidate) => can(staff, candidate));
   }, [staff]);
 
   const loadSession = useCallback(async () => {
@@ -109,7 +112,7 @@ export default function OperationsPortalPage() {
     }
   }, [staff]);
 
-  useEffect(() => { if (staff && !section.startsWith("courier")) void loadDashboard(); }, [staff, section, loadDashboard]);
+  useEffect(() => { if (staff && !section.startsWith("courier") && section!=="equipment-intelligence") void loadDashboard(); }, [staff, section, loadDashboard]);
 
   const loadResource = useCallback(async (nextSection: OperationsSection) => {
     const path = sectionResource[nextSection];
@@ -134,12 +137,13 @@ export default function OperationsPortalPage() {
     try {
       const state = await loginStaff({ username: username.trim(), ...(password ? { password } : { pin }) });
       if (!state.staff) throw new Error("Staff sign-in failed.");
-      setStaff(state.staff); setPassword(""); setPin(""); setSection(window.location.hash.startsWith("#/operations/courier-security") && can(state.staff, "courier-security") ? "courier-security" : window.location.hash.startsWith("#/operations/couriers") && can(state.staff, "couriers") ? "couriers" : "overview");
+      setStaff(state.staff); setPassword(""); setPin(""); setSection(window.location.hash.startsWith("#/operations/equipment-intelligence") && can(state.staff,"equipment-intelligence") ? "equipment-intelligence" : window.location.hash.startsWith("#/operations/courier-security") && can(state.staff, "courier-security") ? "courier-security" : window.location.hash.startsWith("#/operations/couriers") && can(state.staff, "couriers") ? "couriers" : "overview");
     } catch (error) { setAuthError((error as OperationsApiError).message || "Staff sign-in failed."); }
     finally { setSubmitting(false); }
   }
 
   async function logout() {
+    if(section==="equipment-intelligence"&&studioUnsaved&&!window.confirm("Unsaved equipment review. Sign out and discard this local draft?"))return;
     await logoutStaff().catch(() => undefined);
     setStaff(null); setSection("overview"); setResource({ loading: false }); setDashboard(emptyDashboard); setSelectedWorkOrder(null);
   }
@@ -171,7 +175,7 @@ export default function OperationsPortalPage() {
   const items = listFromPayload(resource.data);
   const title: Record<OperationsSection, string> = {
     overview: "Operations command center", pos: "Point of sale", repairs: "Repair work orders",
-    technicians: "Technician workspace", inventory: "Inventory control", purchasing: "Purchasing",
+    technicians: "Technician workspace", inventory: "Inventory control", "equipment-intelligence":"Equipment intelligence studio", purchasing: "Purchasing",
     quotes: "Quotations", reports: "Reports & transactions", couriers: "Courier approvals", "courier-security": "Courier verification & pickup",
   };
   const overdue = dashboard.activeWorkOrders.filter((row) => Number(row?.days_past_pickup_due || 0) > 0).length;
@@ -183,7 +187,7 @@ export default function OperationsPortalPage() {
         description={staff.securityGroupName ? `${staff.securityGroupName} access` : "Permission-aware staff workspace"}
         branchLabel={staff.defaultBranchName || staff.defaultBranchId || "Assigned branch"}
         employeeLabel={employeeLabel} allowedSections={allowedSections}
-        onNavigate={setSection}
+        onNavigate={next=>{if(section==="equipment-intelligence"&&next!==section&&studioUnsaved&&!window.confirm("Unsaved equipment review. Leave and discard this local draft?"))return;setSection(next);}}
         actions={<button type="button" className="sc-ops-signout" onClick={logout}><LogOut size={16} />Sign out</button>}
       >
         <p role="note">Staff approvals are managed in the POS. This operations gateway is read-only; approval synchronization is pending.</p>
@@ -212,6 +216,8 @@ export default function OperationsPortalPage() {
             canAssess={hasPermission(staff, "wo_assess", "work_orders")}
             canAssignParts={false}
           />
+        ) : section === "equipment-intelligence" ? (
+          can(staff,"equipment-intelligence")?<Suspense fallback={<p role="status">Opening equipment studio…</p>}><EquipmentIntelligenceStudio onUnsavedChange={setStudioUnsaved} scope={import.meta.env.VITE_SMARTCOMMERCE_BUSINESS_ID&&import.meta.env.VITE_SMARTCOMMERCE_PROVIDER_ID?{businessAccountId:import.meta.env.VITE_SMARTCOMMERCE_BUSINESS_ID,providerId:import.meta.env.VITE_SMARTCOMMERCE_PROVIDER_ID}:undefined}/></Suspense>:<p>Your POS permissions restrict equipment preparation.</p>
         ) : section === "courier-security" ? (
           can(staff, "courier-security") ? <CourierSecurityPanel /> : <p>You do not have access to courier verification or pickup.</p>
         ) : section === "couriers" ? (

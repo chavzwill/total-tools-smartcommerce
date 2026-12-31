@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "equipment:studio:build": "vite build --config vite.studio.config.mjs",
+    "equipment:studio": "npm run equipment:studio:build && node provider-reference/studio-local-server.mjs",
     "build": "npm run test:release-gate && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.json && vite build",
     "test:security-authz": "node tests/security-authorization-regression.mjs",
     "test:security-session": "node tests/security-session-regression.mjs",
@@ -43,7 +45,7 @@
     "test:quote-pricing": "node tests/quote-pricing-runtime-regression.mjs",
     "test:intent-workspace": "node tests/intent-workspace-regression.mjs",
     "test:voice-experience": "node tests/voice-experience-regression.mjs",
-    "test:future-workspace": "node tests/future-workspace-regression.mjs && node tests/equipment-visual-regression.mjs && node tests/equipment-intelligence-regression.mjs && node tests/indexed-provider-regression.mjs && node tests/indexed-equipment-regression.mjs && node tests/equipment-onboarding-regression.mjs"
+    "test:future-workspace": "node tests/future-workspace-regression.mjs && node tests/equipment-visual-regression.mjs && node tests/equipment-intelligence-regression.mjs && node tests/indexed-provider-regression.mjs && node tests/indexed-equipment-regression.mjs && node tests/equipment-onboarding-regression.mjs && node tests/equipment-studio-regression.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
