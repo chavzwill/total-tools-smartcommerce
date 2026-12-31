@@ -19,6 +19,8 @@ export type Product = {
   repairable?: boolean;
   /** Actual provider image; null means none (generic catalogue fallback is not equipment evidence). */
   equipmentImage?: string|null;
+  equipmentDiagram?: import("./platform/contracts").EquipmentDiagramEvidence;
+  equipmentIntelligenceStatus?: "approved"|"conflict";
   description: string;
   specs: Record<string, string>;
 };
@@ -60,6 +62,7 @@ export type RentalItem = {
   availability: string;
   branchAvailability: string;
   image: string;
+  equipmentImage?:string|null;
   description: string;
   specs: Record<string, string>;
   addOns?: RentalAddOn[];

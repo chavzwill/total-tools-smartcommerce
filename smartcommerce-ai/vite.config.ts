@@ -60,6 +60,7 @@ const createConfiguredAdapter = (): PosAdapter => {
       "X-API-Key",
     deploymentProtectionBypass:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_VERCEL_BYPASS_SECRET?.trim() || undefined,
+    equipmentIntelligenceJson:process.env.SMARTCOMMERCE_EQUIPMENT_INTELLIGENCE_JSON,
     defaultCurrency:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_CURRENCY?.trim() || "JMD",
   });

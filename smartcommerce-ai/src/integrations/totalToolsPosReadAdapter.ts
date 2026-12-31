@@ -1,3 +1,4 @@
+import { applyEquipmentIntelligence, parseEquipmentIntelligence } from "./equipmentIntelligence.js";
 import type {
   Branch,
   CommerceProduct,
@@ -38,6 +39,7 @@ export type TotalToolsPosReadAdapterOptions = {
   deploymentProtectionBypass?: string;
   defaultCurrency?: string;
   fetchImpl?: typeof fetch;
+  equipmentIntelligenceJson?: string;
 };
 
 type JsonRecord = Record<string, unknown>;
@@ -107,21 +109,26 @@ const pageFromRows = <T>(items: T[], payload?: unknown): PlatformPage<T> => {
   const pageSize = record ? numberValue(record, ["pageSize", "page_size", "limit"]) : undefined;
   return {
     items,
-    total: total ?? items.length,
+    total: total ?? (record&&(record.hasNextPage===true||record.has_next_page===true||textValue(record,["nextCursor","next_cursor"])||page!==undefined)?undefined:items.length),
     page,
     pageSize,
+    cursor:record?textValue(record,["cursor"]):undefined,
+    nextCursor:record?textValue(record,["nextCursor","next_cursor"]):undefined,
     hasNextPage:
       typeof record?.hasNextPage === "boolean"
         ? record.hasNextPage
         : typeof record?.has_next_page === "boolean"
           ? record.has_next_page
-          : false,
+          : Boolean(record&&textValue(record,["nextCursor","next_cursor"]))||(total!==undefined&&page!==undefined&&pageSize!==undefined&&page*pageSize<total),
   };
 };
 
 export function createTotalToolsPosReadAdapter(
   options: TotalToolsPosReadAdapterOptions
 ): PosAdapter {
+  const enrichment=parseEquipmentIntelligence(options.equipmentIntelligenceJson);
+  if(!enrichment.ok)console.error("equipment_intelligence_configuration_rejected",{code:enrichment.reason});
+  const manifest=enrichment.ok?enrichment.manifest:undefined;
   const baseUrl = trimSlash(options.baseUrl);
   const requestFetch = options.fetchImpl ?? fetch;
   const apiKeyHeader = options.apiKeyHeader || "X-API-Key";
@@ -240,6 +247,12 @@ export function createTotalToolsPosReadAdapter(
       "oemPartNumber",
       "mpn",
     ]);
+    const family=textValue(row,["equipment_family","equipment_type","machine_family","machine_type"]);
+    const variant=textValue(row,["model_variant","equipment_revision","variant"]);
+    const compatible=textValue(row,["compatible_models","model_compatibility","fits_models"]);
+    const assembly=textValue(row,["assembly_group","assembly","parts_group"]);
+    const parentPart=textValue(row,["parent_part_number","parent_oem_part_number"]);
+    const reference=textValue(row,["diagram_reference","illustration_reference"]);
     const serviceFlag = booleanValue(row, ["is_service", "service"]);
     const rentalFlag = booleanValue(row, ["is_rental", "rental"]);
     const explicitRentable = booleanValue(row, ["rentable", "is_rentable", "rental_enabled"]);
@@ -252,7 +265,7 @@ export function createTotalToolsPosReadAdapter(
     const branchStockVerified = Boolean(expectedBranchId &&
       returnedBranchId === expectedBranchId && branchQuantity !== undefined);
 
-    return {
+    const product:CommerceProduct={
       id,
       businessAccountId: context.businessAccountId,
       sku: textValue(row, ["sku", "item_code", "product_code", "code"]),
@@ -287,6 +300,13 @@ export function createTotalToolsPosReadAdapter(
         ...(brand ? { Brand: brand } : {}),
         ...(modelNumber && !manufacturerPartNumber ? { Model: modelNumber } : {}),
         ...(manufacturerPartNumber ? { "Manufacturer Part Number": manufacturerPartNumber } : {}),
+        ...(family?{"Equipment Family":family}:{}),
+        ...(variant?{"Model Variant":variant}:{}),
+        ...(compatible?{"Compatible Models":compatible}:{}),
+        ...(assembly?{Assembly:assembly}:{}),
+        ...(parentPart?{"Parent Part Number":parentPart}:{}),
+        ...(reference?{"Diagram Reference":reference}:{}),
+        ...(serviceFlag===true?{"Item Type":"service"}:{}),
         ...(productType ? { productType } : {}),
         ...(numberValue(row, ["stock_qty"]) !== undefined
           ? { stockQuantity: numberValue(row, ["stock_qty"]) as number }
@@ -304,6 +324,7 @@ export function createTotalToolsPosReadAdapter(
           : {}),
       },
     };
+    return applyEquipmentIntelligence(product,context,manifest);
   };
 
   const inventoryFromProduct = (
@@ -401,6 +422,7 @@ export function createTotalToolsPosReadAdapter(
         barcode: query?.barcode,
         page: query?.page,
         limit: query?.pageSize,
+        cursor: query?.cursor,
       });
       if (!result.success) return result;
       const rows = rowsFromPayload(result.data);

@@ -149,6 +149,11 @@ export type InventoryAvailability = {
   metadata?: PlatformMetadata;
 };
 
+export type EquipmentDiagramEvidence = {
+  image:string; assembledImage?:string; sourceTitle:string; sourceUrl:string;
+  hotspots:readonly {assembly:string;x:number;y:number}[];
+};
+
 export type CommerceProduct = {
   id: PlatformEntityId;
   businessAccountId: PlatformEntityId;
@@ -164,6 +169,7 @@ export type CommerceProduct = {
   purchasable?: boolean;
   rentable?: boolean;
   repairable?: boolean;
+  equipmentDiagram?: EquipmentDiagramEvidence;
   taxable?: boolean;
   tags?: string[];
   attributes?: Record<string, string | number | boolean | null>;

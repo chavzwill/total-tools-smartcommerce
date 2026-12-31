@@ -23,13 +23,15 @@ import {
 } from "../apiClient";
 import type {
   CommerceProduct,
-  InventoryAvailability,
   PlatformApiResult,
   PlatformSyncResult,
   PosAdapterContext,
   ProductCategory,
 } from "../platform";
 import type { Category, Product } from "../types";
+import { toCatalogueProduct,toCatalogueCategory } from "../lib/catalogueProductProjection";
+import { collectCataloguePages } from "../lib/cataloguePagination";
+import { availabilityFromPosCatalogueSnapshot } from "../lib/posBranchInventorySnapshot";
 
 const temporaryProductFallback: Product[] = [
   { id: "pulsar-g12", name: "Pulsar 12,000W Dual Fuel Generator", sku: "PGD12000E", category: "Generators", department: "Power Equipment", price: 329999, stockStatus: "In stock - Kingston", badge: "Farm ready", image: portableGeneratorImage, tags: ["generator", "farm", "power", "electricity"], rating: 4.8, reviews: 86, rentable: true, description: "Heavy-duty dual fuel power for farms, workshops, and emergency backup.", specs: { Output: "12,000 peak watts", Fuel: "Gasoline or LPG", Runtime: "Up to 12 hours", Start: "Electric", "Equipment family": "Generators" } },
@@ -72,6 +74,8 @@ const temporaryCategoryFallback = [
 type ProductDataSnapshot = {
   products: Product[];
   categories: Category[];
+  status?:"loading"|"ready"|"error";
+  message?:string;
 };
 
 type ProductDataProviderOptions = ApiClientOptions & {
@@ -97,97 +101,6 @@ const emitProductDataChanged = (snapshot: ProductDataSnapshot) => {
 const getPreferredBranchId = (): string | undefined =>
   import.meta.env.VITE_SMARTCOMMERCE_BRANCH_ID || undefined;
 
-const getBranchIdFromMetadata = (
-  metadata: Record<string, string | number | boolean | null> | undefined
-): string | undefined => {
-  if (!metadata) return undefined;
-  const value = metadata.branchId;
-  return typeof value === "string" && value ? value : undefined;
-};
-
-const selectPriceForBranch = (
-  product: CommerceProduct,
-  branchId?: string
-): number => {
-  const pricing = product.pricing || [];
-  const branchPrice = branchId
-    ? pricing.find(
-        (price) => getBranchIdFromMetadata(price.metadata) === branchId
-      )
-    : undefined;
-  const fallbackPrice = pricing.find(
-    (price) => getBranchIdFromMetadata(price.metadata) === undefined
-  );
-  const selectedPrice = branchPrice || fallbackPrice || pricing[0];
-  return selectedPrice?.salePrice ?? selectedPrice?.listPrice ?? 0;
-};
-
-const toStockStatus = (
-  inventory: InventoryAvailability[] | undefined,
-  branchId?: string
-): string => {
-  if (!inventory?.length) return "Availability unavailable from connected provider";
-
-  const branchInventory = branchId
-    ? inventory.find((item) => item.branchId === branchId)
-    : undefined;
-  const selected = branchInventory || inventory[0];
-  const branchSuffix = selected.branchId ? ` - ${selected.branchId}` : "";
-  const quantitySuffix =
-    selected.quantityAvailable !== undefined
-      ? ` (${selected.quantityAvailable} available)`
-      : "";
-
-  switch (selected.status) {
-    case "in_stock":
-      return `In stock${branchSuffix}${quantitySuffix}`;
-    case "low_stock":
-      return `Low stock${branchSuffix}${quantitySuffix}`;
-    case "out_of_stock":
-      return `Out of stock${branchSuffix}`;
-    case "reserved":
-      return `Reserved${branchSuffix}${quantitySuffix}`;
-    default:
-      return `Availability: ${selected.status}${branchSuffix}${quantitySuffix}`;
-  }
-};
-
-const mapPlatformProduct = (
-  product: CommerceProduct,
-  inventory: InventoryAvailability[] | undefined,
-  branchId?: string
-): Product => ({
-  id: product.id,
-  name: product.name,
-  sku: product.sku || product.id,
-  category: product.categoryIds?.[0] || "Uncategorized",
-  department: product.categoryIds?.[0] || "Products",
-  price: selectPriceForBranch(product, branchId),
-  stockStatus: toStockStatus(inventory, branchId),
-  badge: product.rentable ? "Rental available" : "Connected item",
-  image: product.images?.[0]?.url || generatorImage,
-  tags: product.tags || [],
-  rating: 0,
-  reviews: 0,
-  rentable: product.rentable,
-    repairable: product.repairable,
-    equipmentImage: product.images?.[0]?.url || null,
-  description: product.description || "",
-  specs: Object.fromEntries(
-    Object.entries(product.attributes || {}).map(([key, value]) => [
-      key,
-      String(value ?? ""),
-    ])
-  ),
-});
-
-const mapPlatformCategory = (category: ProductCategory): Category => ({
-  name: category.name,
-  description: category.description || "",
-  image: generatorImage,
-  icon: category.name.slice(0, 2).toUpperCase(),
-});
-
 const getConfiguredContext = (): PosAdapterContext | undefined => {
   const businessAccountId = import.meta.env.VITE_SMARTCOMMERCE_BUSINESS_ID;
   const providerId = import.meta.env.VITE_SMARTCOMMERCE_PROVIDER_ID;
@@ -203,6 +116,7 @@ const getConfiguredContext = (): PosAdapterContext | undefined => {
 const createProductDataProvider = (options: ProductDataProviderOptions = {}) => {
   const configuredContext = options.context || getConfiguredContext();
   let snapshot: ProductDataSnapshot = {
+    status: configuredContext?"loading":"ready",
     products: configuredContext ? [] : temporaryProductFallback,
     categories: configuredContext
       ? []
@@ -283,38 +197,29 @@ const createProductDataProvider = (options: ProductDataProviderOptions = {}) => 
           context,
         });
 
-        const [productResult, categoryResult] = await Promise.all([
-          api.searchProducts({ branchId }),
+        const [productResult, categoryResult, branchResult] = await Promise.all([
+          collectCataloguePages<CommerceProduct>(page=>api.searchProducts({branchId,...page})),
           api.listCategories(),
+          branchId?api.listBranches():Promise.resolve(undefined),
         ]);
-
-        const nextProducts = productResult.success
-          ? await Promise.all(
-              productResult.data.items.map(async (platformProduct) => {
-                const inventoryResult = await api.getInventoryAvailability({
-                  productId: platformProduct.id,
-                  branchId,
-                });
-
-                const inventory = inventoryResult.success
-                  ? inventoryResult.data
-                  : undefined;
-
-                return mapPlatformProduct(platformProduct, inventory, branchId);
-              })
-            )
-          : [];
-        const nextCategories = categoryResult.success
-          ? categoryResult.data.items.map(mapPlatformCategory)
-          : [];
-
-        snapshot = {
-          products: nextProducts,
-          categories: nextCategories,
-        };
+        const providerCategories=categoryResult.success?categoryResult.data.items.filter(c=>c.active!==false):[];
+        const categoryMap=new Map(providerCategories.map(category=>[String(category.id),category]));
+        const branchName=branchResult?.success?branchResult.data.find(b=>b.active&&String(b.id)===branchId)?.name:undefined;
+        if(!productResult.ok){
+          snapshot={products:[],categories:providerCategories.map(c=>toCatalogueCategory(c,generatorImage)),status:"error",message:productResult.message};
+        }else{
+          // Homepage discovery needs catalogue facts, not thousands of per-item
+          // network stock calls. The branch page and product detail verify live stock.
+          const nextProducts=productResult.items.filter(p=>p.active===true).map(p=>toCatalogueProduct(p,categoryMap,branchId?availabilityFromPosCatalogueSnapshot(p,branchId):undefined,branchId,branchName,generatorImage));
+          snapshot={products:nextProducts,categories:providerCategories.map(c=>toCatalogueCategory(c,generatorImage)),status:"ready"};
+        }
         notify();
         return snapshot;
-      })().finally(() => {
+      })().catch(() => {
+        snapshot = { products: [], categories: [], status: "error", message: "Connected catalogue could not be retrieved." };
+        notify();
+        return snapshot;
+      }).finally(() => {
         refreshPromise = undefined;
       });
 
@@ -416,6 +321,7 @@ export const categories: Category[] = productDataProvider.getSnapshot().categori
 export const departments = categories.map((category) => category.name);
 export const findProduct = (id: string) => products.find((product) => product.id === id);
 export const getProducts = () => productDataProvider.getSnapshot().products;
+export const getProductCatalogueStatus=()=>({status:productDataProvider.getSnapshot().status||"ready",message:productDataProvider.getSnapshot().message});
 export const getCategories = () => productDataProvider.getSnapshot().categories;
 export const getDepartments = () =>
   productDataProvider.getSnapshot().categories.map((category) => category.name);

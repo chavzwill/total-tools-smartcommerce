@@ -5,20 +5,22 @@ import { previewEquipmentVisuals } from "../../data/previewEquipmentVisuals";
 import { getCommerceDataMode } from "../../data/providerMode";
 import { getAssemblies, type EquipmentModelFitment } from "../../lib/partsFitment";
 import { resolveEquipmentVisual } from "../../lib/equipmentVisual";
+import type { EquipmentDiagramEvidence } from "../../platform/contracts";
 import type { EquipmentMode } from "../../lib/equipmentWorkspace";
 import "../../styles/equipment-visual.css";
 
-type Props={family:string;name:string;photo?:string;productId?:string;model?:EquipmentModelFitment;mode:EquipmentMode;assembly?:string;onAssembly?:(assembly:string)=>void;compact?:boolean;representativePhoto?:boolean};
+type Props={family:string;name:string;photo?:string;productId?:string;diagram?:EquipmentDiagramEvidence;model?:EquipmentModelFitment;mode:EquipmentMode;assembly?:string;onAssembly?:(assembly:string)=>void;compact?:boolean;representativePhoto?:boolean};
 const previewChainPins=[
   {assembly:"Chain Brake",x:23,y:43},{assembly:"Ignition System",x:43,y:48},
   {assembly:"Cylinder",x:54,y:36},{assembly:"Tank Housing",x:65,y:62},{assembly:"Rewind Starter",x:80,y:52},
 ] as const;
 
-export default function EquipmentVisual({family,name,photo,productId,model,mode,assembly,onAssembly,compact=false,representativePhoto=false}:Props){
+export default function EquipmentVisual({family,name,photo,productId,diagram,model,mode,assembly,onAssembly,compact=false,representativePhoto=false}:Props){
   const assemblies=useMemo(()=>model?getAssemblies(model):[],[model]);
-  const visual=resolveEquipmentVisual({family,modelKey:model?.key,productId,photo,representativePhoto,preview:getCommerceDataMode()==="preview",assemblyCount:assemblies.length,mode},approvedEquipmentDiagrams,previewEquipmentVisuals);
+  const diagrams=diagram&&productId?[{...diagram,productId,modelKey:model?.key},...approvedEquipmentDiagrams]:approvedEquipmentDiagrams;
+  const visual=resolveEquipmentVisual({family,modelKey:model?.key,productId,photo,representativePhoto,preview:getCommerceDataMode()==="preview",assemblyCount:assemblies.length,mode},diagrams,previewEquipmentVisuals);
   const pins=(visual.verified?.hotspots||(visual.illustrative&&family.toLowerCase()==="chainsaws"?previewChainPins:[]))
-    .filter(p=>assemblies.some(a=>a.name===p.assembly)&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=100&&p.y>=0&&p.y<=100);
+    .filter(p=>(assemblies.some(a=>a.name===p.assembly)||(mode==="repair"&&Boolean(visual.verified)))&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<=100&&p.y>=0&&p.y<=100);
   const explosion=visual.view==="exploded";
   const assemblyView=visual.view==="assemblies";
   const reveal=explosion||assemblyView;
