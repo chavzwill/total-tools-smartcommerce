@@ -139,5 +139,16 @@ export async function loadEquipmentFitment(productId:string,modelKey:string){
   const page=r.data;
   if(page.discoveryMode!=="fitment-v1"||!page.snapshotRevision||page.hasNextPage!==false||!Array.isArray(page.items)||page.items.length>512||modelKey&&modelKey!==page.fitmentModelKey||productId&&!page.items.some(p=>p.id===productId&&p.metadata?.equipmentKind==="machine"))return {success:false as const,message:"The exact equipment relationship could not be verified."};
   const categories=new Map((c.success?c.data.items:[]).map(v=>[String(v.id),v]));
-  return {success:true as const,data:{products:page.items.map(p=>toCatalogueProduct(p,categories,undefined,undefined,undefined,fallbackImage)),modelKey:page.fitmentModelKey??null}};
+  return {success:true as const,data:{products:page.items.map(p=>toCatalogueProduct(p,categories,undefined,undefined,undefined,fallbackImage)),modelKey:page.fitmentModelKey??null,reference:page.fitmentReference}};
+}
+
+/** Browse approved technical models, including repair/parts-only models with no sellable machine SKU. */
+export async function loadIndexedReferenceModels(query:{search?:string;cursor?:string;snapshotRevision?:string}){
+  const params=new URLSearchParams({discoveryMode:"model-reference-v1",pageSize:"24"});
+  for(const [k,v] of Object.entries(query))if(v!==undefined)params.set(k,v);
+  const r=await api.get<PlatformPage<CommerceProduct>>("/platform/products?"+params);
+  if(!r.success)return {success:false as const,message:r.error.message};
+  const d=r.data;
+  if(d.discoveryMode!=="model-reference-v1"||!Array.isArray(d.fitmentModels)||d.fitmentModels.length>24||d.items.length!==0||!d.snapshotRevision||query.snapshotRevision&&d.snapshotRevision!==query.snapshotRevision||d.hasNextPage&&!d.nextCursor)return {success:false as const,message:"The technical model directory could not be verified."};
+  return {success:true as const,data:{models:d.fitmentModels,snapshotRevision:d.snapshotRevision,nextCursor:d.hasNextPage?d.nextCursor:undefined}};
 }

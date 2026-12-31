@@ -5,6 +5,7 @@ import ts from "typescript";
 import {createCatalogueIndex} from "../provider-reference/catalogue-index.mjs";
 async function moduleUrl(path,replacements=[]){
   let js=ts.transpileModule(await readFile(new URL("../"+path,import.meta.url),"utf8"),{fileName:path,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  js=js.replace(JSON.stringify("../lib/modelReference.mjs"),JSON.stringify(new URL("../src/lib/modelReference.mjs",import.meta.url).href));
   for(const [from,to] of replacements)js=js.replace(JSON.stringify(from),JSON.stringify(to));
   return "data:text/javascript;base64,"+Buffer.from(js).toString("base64");
 }

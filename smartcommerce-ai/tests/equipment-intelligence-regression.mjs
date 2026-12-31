@@ -4,6 +4,7 @@ import ts from "typescript";
 async function moduleUrl(path,replacements=[]){
   const src=await readFile(new URL("../"+path,import.meta.url),"utf8");
   let code=ts.transpileModule(src,{fileName:path,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+  code=code.replace(JSON.stringify("../lib/modelReference.mjs"),JSON.stringify(new URL("../src/lib/modelReference.mjs",import.meta.url).href));
   for(const [name,url] of replacements)code=code.replace(JSON.stringify(name),JSON.stringify(url));
   return "data:text/javascript;base64,"+Buffer.from(code).toString("base64");
 }

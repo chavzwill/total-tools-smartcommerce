@@ -1,3 +1,4 @@
+import {validateModelReference,validateModelSummary,type ModelReferenceSummary} from "../lib/modelReference.mjs";
 import type { CommerceProduct, InventoryAvailability, PlatformApiResult, PlatformPage, RentalAsset, RentalRatePlan } from "../platform/contracts";
 import type { PosAdapterContext, ProductSearchQuery, RentalAssetQuery, RentalAvailabilityQuery } from "../platform/posAdapter";
 import type { RepairType } from "../types";
@@ -140,6 +141,8 @@ const compatibleList=(v:unknown)=>typeof v==="string"?v.split(/[,;|\n]+/).map(x=
 export function parseEquipmentFitment(payload:unknown,context:PosAdapterContext,query:FitmentQuery,mapProduct:(row:RecordValue)=>CommerceProduct|undefined):PlatformApiResult<PlatformPage<CommerceProduct>>{
   const e=record(payload);
   if(!validContext(context)||!e||e.schemaVersion!==1||!sameScope(e.scope,serviceScope(context,query))||!token(e.snapshotRevision)||e.complete!==true||!(e.modelKey===null||validFitmentKey(e.modelKey))||query.fitmentModelKey&&e.modelKey!==query.fitmentModelKey||!Array.isArray(e.items)||e.items.length>512||!Array.isArray(e.oemClaims)||e.oemClaims.length>512)return invalid();
+  const reference=e.referenceModel===undefined?undefined:typeof e.modelKey==="string"?validateModelReference(e.referenceModel,e.modelKey):undefined;
+  if(e.referenceModel!==undefined&&!reference)return invalid();
   const claims=new Map<string,number>();
   for(const value of e.oemClaims){
     const c=record(value);
@@ -165,6 +168,8 @@ export function parseEquipmentFitment(payload:unknown,context:PosAdapterContext,
     }
     let count:number|undefined;
     if(!machine){
+      const known=reference?.parts.filter(p=>fitmentNorm(p.partNumber)===fitmentNorm(a["Manufacturer Part Number"] as string))??[];
+      if(known.length&&(typeof a.Assembly!=="string"||!known.some(p=>fitmentNorm(p.assembly)===fitmentNorm(a.Assembly as string))))return invalid();
       const key=fitmentNorm(brand as string)+"::"+fitmentNorm(a["Manufacturer Part Number"] as string);
       count=claims.get(key);if(!count)return invalid();used.set(key,(used.get(key)||0)+1);
     }
@@ -173,5 +178,20 @@ export function parseEquipmentFitment(payload:unknown,context:PosAdapterContext,
     items.push({...mapped,metadata:{...meta,equipmentKind:row.equipment_kind as string,indexedCataloguePrice:true,indexedCatalogueRevision:e.snapshotRevision,...(count?{equipmentOemClaimCount:count}:{})}});
   }
   if(query.fitmentProductId&&!rootFound||e.modelKey===null&&items.length!==1||[...used].some(([key,count])=>count>claims.get(key)!)||claims.size!==used.size)return invalid();
-  return {success:true,data:{items,discoveryMode:"fitment-v1",fitmentModelKey:e.modelKey as string|null,snapshotRevision:e.snapshotRevision,hasNextPage:false,total:items.length}};
+  return {success:true,data:{items,discoveryMode:"fitment-v1",fitmentModelKey:e.modelKey as string|null,...(reference?{fitmentReference:reference}:{}),snapshotRevision:e.snapshotRevision,hasNextPage:false,total:items.length}};
+}
+
+export function normalizeModelDirectoryQuery(q:ProductSearchQuery){
+  if(Object.keys(q).some(k=>!["discoveryMode","pageSize","search","cursor","snapshotRevision"].includes(k)))return;
+  const pageSize=q.pageSize===undefined?24:parsedWhole(q.pageSize,1,48);
+  if(!pageSize||q.search!==undefined&&!label(q.search,300)||Boolean(q.cursor)!==Boolean(q.snapshotRevision)||q.cursor!==undefined&&!token(q.cursor)||q.snapshotRevision!==undefined&&!token(q.snapshotRevision))return;
+  return {pageSize,...(q.search?{search:q.search}:{}),...(q.cursor?{cursor:q.cursor,snapshotRevision:q.snapshotRevision}: {})};
+}
+type ModelDirectoryQuery=NonNullable<ReturnType<typeof normalizeModelDirectoryQuery>>;
+export function parseModelDirectory(payload:unknown,context:PosAdapterContext,query:ModelDirectoryQuery):PlatformApiResult<PlatformPage<CommerceProduct>>{
+  const e=record(payload);
+  if(!validContext(context)||!e||e.schemaVersion!==1||!sameScope(e.scope,serviceScope(context,query))||!token(e.snapshotRevision)||query.snapshotRevision&&query.snapshotRevision!==e.snapshotRevision||!Array.isArray(e.models)||e.models.length>query.pageSize||typeof e.hasNextPage!=="boolean"||e.hasNextPage&&(!token(e.nextCursor)||e.nextCursor===query.cursor||!e.models.length)||!e.hasNextPage&&e.nextCursor!==undefined)return invalid();
+  const models:ModelReferenceSummary[]=[],keys=new Set<string>();
+  for(const value of e.models){const m=validateModelSummary(value);if(!m||keys.has(m.modelKey))return invalid();keys.add(m.modelKey);models.push(m);}
+  return {success:true,data:{items:[],discoveryMode:"model-reference-v1",fitmentModels:models,snapshotRevision:e.snapshotRevision,hasNextPage:e.hasNextPage,nextCursor:e.nextCursor as string|undefined,pageSize:query.pageSize}};
 }

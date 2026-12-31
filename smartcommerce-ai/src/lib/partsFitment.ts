@@ -256,6 +256,7 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
           fitment.parts[existingIndex] = {
             ...existing,
             ...part,
+            ...(scopedModelKey!==undefined&&existing.source?{name:existing.name,assembly:existing.assembly,partNumber:existing.partNumber,parentPartNumber:existing.parentPartNumber,reference:existing.reference}:{}),
             product:sameCommerce&&claims.size===1?part.product:undefined,
             source: existing.source || part.source,
           };

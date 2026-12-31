@@ -36,8 +36,10 @@ export type PlatformApiResult<T> =
 export type PlatformPage<T> = {
   /** Provider-issued stable catalogue revision; required for indexed continuation. */
   snapshotRevision?: string;
-  discoveryMode?: "indexed-v1" | "fitment-v1";
+  discoveryMode?: "indexed-v1" | "fitment-v1" | "model-reference-v1";
   fitmentModelKey?: string | null;
+  fitmentModels?: import("../lib/modelReference.mjs").ModelReferenceSummary[];
+  fitmentReference?: import("../lib/modelReference.mjs").ApprovedModelReference;
   items: T[];
   total?: number;
   page?: number;

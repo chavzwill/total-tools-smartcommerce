@@ -1,4 +1,4 @@
-import { normalizeEquipmentFitmentQuery,parseEquipmentFitment,normalizeIndexedCatalogueQuery,indexedCatalogueScope,parseIndexedCataloguePage,unsupportedIndexed,invalidProviderQuery,normalizeRentalFleetQuery,serviceScope,parseRentalFleet,parseRentalAssetDetail,normalizeRentalWindow,parseRentalWindow,parseRepairCatalogue } from "./indexedProviderContracts.js";
+import { normalizeModelDirectoryQuery,parseModelDirectory,normalizeEquipmentFitmentQuery,parseEquipmentFitment,normalizeIndexedCatalogueQuery,indexedCatalogueScope,parseIndexedCataloguePage,unsupportedIndexed,invalidProviderQuery,normalizeRentalFleetQuery,serviceScope,parseRentalFleet,parseRentalAssetDetail,normalizeRentalWindow,parseRentalWindow,parseRepairCatalogue } from "./indexedProviderContracts.js";
 import { applyEquipmentIntelligence, parseEquipmentIntelligence } from "./equipmentIntelligence.js";
 import type {
   Branch,
@@ -428,6 +428,12 @@ export function createTotalToolsPosReadAdapter(
       // Existing assistant and photo-match engines request a small, single
       // search result page. When the native provider is certified, preserve
       // their bounded intent rather than forwarding an unbounded legacy read.
+      if(query?.discoveryMode==="model-reference-v1"){
+        if(!options.indexedCatalogueV1||!options.equipmentFitmentV1)return unsupportedIndexed();
+        const scope=normalizeModelDirectoryQuery(query);
+        if(!scope)return invalidProviderQuery();
+        return protocolRequest(context,"/api/smartcommerce/v1/equipment-models",serviceScope(context,scope),data=>parseModelDirectory(data,context,scope));
+      }
       if(query?.discoveryMode==="fitment-v1"){
         if(!options.indexedCatalogueV1||!options.equipmentFitmentV1)return unsupportedIndexed();
         const scope=normalizeEquipmentFitmentQuery(query);

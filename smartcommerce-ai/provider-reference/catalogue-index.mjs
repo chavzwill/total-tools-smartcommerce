@@ -1,5 +1,6 @@
 // Standalone POS-side reference, Node 22+. No network or production database changes.
 // Input must already be a merchant-approved public projection, not an employee export.
+import {validateModelReference,exactModelKey} from "../src/lib/modelReference.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createHmac,randomBytes,timingSafeEqual } from "node:crypto";
 
@@ -18,6 +19,7 @@ export function createCatalogueIndex({businessAccountId,providerId,filename=":me
   const db=new DatabaseSync(filename);
   db.exec(`CREATE TABLE IF NOT EXISTS catalogue_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1),business TEXT NOT NULL, provider TEXT NOT NULL,revision TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS catalogue_revisions (revision TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS equipment_publication_audit (revision TEXT PRIMARY KEY, source_revision TEXT NOT NULL, approval_revision TEXT NOT NULL, coverage TEXT NOT NULL);
     INSERT OR IGNORE INTO catalogue_revisions SELECT revision FROM catalogue_meta;
     CREATE TABLE IF NOT EXISTS catalogue_rows (row_id INTEGER PRIMARY KEY,branch TEXT NOT NULL,id TEXT NOT NULL,sku TEXT NOT NULL,name_key TEXT NOT NULL,category TEXT NOT NULL,brand TEXT NOT NULL,barcode TEXT NOT NULL,rentable INTEGER NOT NULL,payload TEXT NOT NULL, UNIQUE(branch,id));
     CREATE INDEX IF NOT EXISTS catalogue_browse ON catalogue_rows(branch,name_key,id);
@@ -27,6 +29,8 @@ export function createCatalogueIndex({businessAccountId,providerId,filename=":me
     CREATE INDEX IF NOT EXISTS catalogue_barcode ON catalogue_rows(branch,barcode);
     CREATE TABLE IF NOT EXISTS equipment_rows(row_id INTEGER PRIMARY KEY,kind TEXT NOT NULL,branch TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS equipment_kind ON equipment_rows(branch,kind,row_id);
+    CREATE TABLE IF NOT EXISTS equipment_reference_models (model_key TEXT PRIMARY KEY,summary TEXT NOT NULL,payload TEXT NOT NULL);
+    CREATE VIRTUAL TABLE IF NOT EXISTS equipment_reference_fts USING fts5(identity,components,tokenize='unicode61');
     CREATE TABLE IF NOT EXISTS equipment_models(model_key TEXT NOT NULL,row_id INTEGER NOT NULL,PRIMARY KEY(model_key,row_id));
     CREATE INDEX IF NOT EXISTS equipment_model_root ON equipment_models(row_id,model_key);
     CREATE TABLE IF NOT EXISTS equipment_oem(brand_key TEXT NOT NULL,oem_key TEXT NOT NULL,row_id INTEGER NOT NULL,PRIMARY KEY(brand_key,oem_key,row_id));
@@ -47,14 +51,14 @@ export function createCatalogueIndex({businessAccountId,providerId,filename=":me
     if(rest.length||expected.length!==actual.length||!timingSafeEqual(expected,actual))throw new Error("INVALID_CURSOR");
     return JSON.parse(Buffer.from(p,"base64url").toString());
   }
-  function publish(rows,revision){
+  function publish(rows,revision,references=[],audit){
     if(!validText(revision,100)||!/^[A-Za-z0-9._~=-]+$/.test(revision))throw new Error("INVALID_REVISION");
     db.exec("BEGIN IMMEDIATE");
     try{
       const prior=db.prepare("SELECT revision FROM catalogue_revisions WHERE revision=?").get(revision);
       if(prior)throw new Error("REVISION_REUSE");
       db.prepare("INSERT INTO catalogue_revisions VALUES(?)").run(revision);
-      db.exec("DELETE FROM catalogue_rows; DELETE FROM catalogue_fts; DELETE FROM equipment_rows; DELETE FROM equipment_models; DELETE FROM equipment_oem;");
+      db.exec("DELETE FROM catalogue_rows; DELETE FROM catalogue_fts; DELETE FROM equipment_rows; DELETE FROM equipment_models; DELETE FROM equipment_oem; DELETE FROM equipment_reference_models; DELETE FROM equipment_reference_fts;");
       let count=0;
       for(const source of rows){
         // Unpublished records are not indexed or served; malformed published rows abort the revision.
@@ -75,6 +79,21 @@ export function createCatalogueIndex({businessAccountId,providerId,filename=":me
           for(const key of new Set(models.map(m=>modelKey(row.brand_name,row.equipment_family,m,row.model_variant??"")).filter(Boolean)))modelInsert.run(key,inserted.lastInsertRowid);
         }
         count++;
+      }
+      // Validate and publish the independent technical graph in the same transaction.
+      const insertReference=db.prepare("INSERT INTO equipment_reference_models VALUES(?,?,?)");
+      const insertReferenceFTS=db.prepare("INSERT INTO equipment_reference_fts(rowid,identity,components) VALUES(?,?,?)");
+      for(const reference of references){
+        const approved=validateModelReference(reference);
+        if(!approved)throw new Error("INVALID_MODEL_REFERENCE");
+        const key=exactModelKey(approved.brand,approved.equipmentType,approved.model,approved.variant);
+        const summary={modelKey:key,brand:approved.brand,equipmentType:approved.equipmentType,model:approved.model,...(approved.variant?{variant:approved.variant}:{}),componentCount:approved.parts.length,diagramAvailable:Boolean(approved.diagram),...(approved.diagram?.assembledImage?{assembledImage:approved.diagram.assembledImage}:{})};
+        const row=insertReference.run(key,JSON.stringify(summary),JSON.stringify(approved));
+        insertReferenceFTS.run(row.lastInsertRowid,[approved.brand,approved.equipmentType,approved.model,approved.variant].filter(Boolean).join(" "),approved.parts.map(p=>p.partNumber+" "+p.name).join(" "));
+      }
+      if(audit!==undefined){
+        if(!audit||audit.businessAccountId!==businessAccountId||audit.providerId!==providerId||!validText(audit.sourceRevision,100)||!validText(audit.approvalRevision,100)||!audit.coverage||typeof audit.coverage!=="object"||Array.isArray(audit.coverage)||Object.entries(audit.coverage).some(([key,v])=>!validText(key,80)||!Number.isSafeInteger(v)||v<0))throw Error("INVALID_PUBLICATION_AUDIT");
+        db.prepare("INSERT INTO equipment_publication_audit VALUES(?,?,?,?)").run(revision,audit.sourceRevision,audit.approvalRevision,JSON.stringify(audit.coverage));
       }
       db.prepare("INSERT INTO catalogue_meta VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision").run(businessAccountId,providerId,revision);
       db.exec("COMMIT");return count;
@@ -138,9 +157,38 @@ export function createCatalogueIndex({businessAccountId,providerId,filename=":me
         const b=fitmentNorm(p.brand_name),o=fitmentNorm(p.manufacturer_part_number),k=b+"::"+o;
         if(!claims.has(k))claims.set(k,{brand:b,partNumber:o,count:count.get(b,o).n});
       }
+      const tech=key?db.prepare("SELECT payload FROM equipment_reference_models WHERE model_key=?").get(key):undefined;
       db.exec("COMMIT");
-      return {schemaVersion:1,scope,snapshotRevision:meta.revision,complete:true,modelKey:key,items,oemClaims:[...claims.values()]};
+      return {schemaVersion:1,scope,snapshotRevision:meta.revision,complete:true,modelKey:key,items,oemClaims:[...claims.values()],...(tech?{referenceModel:JSON.parse(tech.payload)}:{})};
     }catch(error){db.exec("ROLLBACK");throw error;}
   }
-  return {publish,search,fitment,close:()=>db.close()};
+  function models(scope){
+    const allowed=new Set(["businessAccountId","providerId","pageSize","search","cursor","snapshotRevision"]);
+    if(!scope||Object.keys(scope).some(k=>!allowed.has(k))||scope.businessAccountId!==businessAccountId||scope.providerId!==providerId||!Number.isInteger(scope.pageSize)||scope.pageSize<1||scope.pageSize>48||scope.search!==undefined&&!validText(scope.search,300)||Boolean(scope.cursor)!==Boolean(scope.snapshotRevision))throw new Error("INVALID_MODEL_DIRECTORY_QUERY");
+    db.exec("BEGIN");
+    try{
+      const meta=db.prepare("SELECT revision FROM catalogue_meta WHERE singleton=1").get();
+      if(!meta||scope.snapshotRevision&&scope.snapshotRevision!==meta.revision)throw Error("REVISION_CHANGED");
+      const {cursor,snapshotRevision,...base}=scope;
+      const queryKey=createHmac("sha256",cursorKey).update("model-directory:"+canonical(base)).digest("base64url");
+      const after=cursor?decode(cursor):undefined;
+      if(after&&(after.queryKey!==queryKey||after.revision!==meta.revision||!Number.isSafeInteger(after.rowId)||after.rowId<1))throw Error("CURSOR_SCOPE_MISMATCH");
+      const boundary=after?db.prepare("SELECT model_key FROM equipment_reference_models WHERE rowid=?").get(after.rowId):undefined;
+      if(after&&!boundary)throw Error("CURSOR_BOUNDARY_MISSING");
+      const terms=(scope.search||"").match(/[\p{L}\p{N}]+/gu)||[];
+      if(scope.search&&(!terms.length||terms.length>24))throw Error("INVALID_SEARCH");
+      const filters=[],params=[];
+      if(terms.length){filters.push("equipment_reference_fts MATCH ?");params.push(terms.map(t=>'"'+t+'"*').join(" AND "));}
+      if(boundary){filters.push("m.model_key>?");params.push(boundary.model_key);}
+      const rows=db.prepare(`SELECT m.rowid,m.summary FROM equipment_reference_models m ${terms.length?"JOIN equipment_reference_fts ON equipment_reference_fts.rowid=m.rowid":""} ${filters.length?"WHERE "+filters.join(" AND "):""} ORDER BY m.model_key LIMIT ?`).all(...params,scope.pageSize+1);
+      const more=rows.length>scope.pageSize,shown=rows.slice(0,scope.pageSize);
+      const nextCursor=more?encode({queryKey,revision:meta.revision,rowId:shown.at(-1).rowid}):undefined;
+      db.exec("COMMIT");
+      return {schemaVersion:1,scope,snapshotRevision:meta.revision,models:shown.map(r=>JSON.parse(r.summary)),hasNextPage:more,...(nextCursor?{nextCursor}:{})};
+    }catch(e){db.exec("ROLLBACK");throw e;}
+  }
+  return {publish,search,fitment,models,
+    publicationContext:()=>({businessAccountId,providerId}),
+    publicationAudit:revision=>{const row=db.prepare("SELECT * FROM equipment_publication_audit WHERE revision=?").get(revision);return row?{revision:row.revision,sourceRevision:row.source_revision,approvalRevision:row.approval_revision,coverage:JSON.parse(row.coverage)}:undefined;},
+    close:()=>db.close()};
 }
