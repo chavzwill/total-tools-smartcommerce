@@ -75,6 +75,14 @@ export type PosAdapterHealthStatus = {
 };
 
 export type ProductSearchQuery = {
+  discoveryMode?: "indexed-v1" | "fitment-v1" | "model-reference-v1";
+  equipmentKind?: "machine" | "part";
+  fitmentProductId?: string;
+  fitmentModelKey?: string;
+  snapshotRevision?: string;
+  sort?: "best" | "name";
+  brand?: string;
+  rentable?: boolean;
   search?: string;
   categoryId?: PlatformEntityId;
   branchId?: PlatformEntityId;

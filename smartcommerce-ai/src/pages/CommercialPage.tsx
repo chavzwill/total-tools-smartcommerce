@@ -104,7 +104,7 @@ export default function CommercialPage({ quote = false }: { quote?: boolean }) {
   const [contactName, setContactName] = useState(() => savedDraft.contactName || "");
   const [email, setEmail] = useState(() => savedDraft.email || "");
   const [need, setNeed] = useState(() => savedDraft.need || (quote || requestContext.mode === "quote" ? "Bulk product pricing" : requestContext.mode === "maintenance" ? "Project support" : "Project support"));
-  const [details, setDetails] = useState(() => savedDraft.details || requestContext.details || (requestContext.item ? `I need commercial support for: ${requestContext.quantity ? `${requestContext.quantity} × ` : ""}${requestContext.item}` : ""));
+  const [details, setDetails] = useState(() => getRequestContext().details || savedDraft.details || requestContext.details || (requestContext.item ? `I need commercial support for: ${requestContext.quantity ? `${requestContext.quantity} × ` : ""}${requestContext.item}` : ""));
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [accounts, setAccounts] = useState<CommercialAccountSummary[]>([]);

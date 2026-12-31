@@ -8,11 +8,13 @@ import {
   Store,
   UserCheck,
 } from "lucide-react";
-import { ChangeEvent, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import Container from "../components/shared/Container";
 import toolsImage from "../assets/smartcommerce-tools-optimized.jpg";
 import { matchProductPhoto, prepareProductMatchImage } from "../lib/productMatch";
 import { go, routeHref } from "../lib/router";
+import { takeCommercePhoto } from "../lib/commerceIntent";
+import { retailPrice } from "../server/commerce/quotePricing";
 import type { CommerceProduct, InventoryAvailability } from "../platform";
 import type { ProductMatchCandidate, ProductMatchResult } from "../types/productMatch";
 
@@ -24,25 +26,17 @@ function productImage(product: CommerceProduct) {
     .sort((a, b) => (a.position || 0) - (b.position || 0))[0]?.url;
 }
 
-function productPrice(product: CommerceProduct) {
-  for (const pricing of product.pricing || []) {
-    const value = pricing.salePrice ?? pricing.listPrice ?? pricing.commercialPrice;
-    if (value !== undefined) return { value, currency: pricing.currency || "JMD" };
-  }
-  return null;
-}
-
 function formatPrice(product: CommerceProduct) {
-  const price = productPrice(product);
+  const price = retailPrice(product);
   if (!price) return "Price unavailable";
   try {
     return new Intl.NumberFormat("en-JM", {
       style: "currency",
       currency: price.currency,
       maximumFractionDigits: 2,
-    }).format(price.value);
+    }).format(price.amount);
   } catch {
-    return `${price.currency} ${price.value.toLocaleString("en-JM")}`;
+    return `${price.currency} ${price.amount.toLocaleString("en-JM")}`;
   }
 }
 
@@ -51,7 +45,7 @@ function availabilityLabel(
   branchNames: Record<string, string>
 ) {
   const available = availability.filter((item) =>
-    ["in_stock", "low_stock"].includes(item.status)
+    ["in_stock", "low_stock"].includes(item.status) && item.metadata?.liveVerified !== false && item.metadata?.source !== "preview_catalogue"
   );
   if (!availability.length) return "Availability not returned by provider";
   if (!available.length) return "No confirmed branch stock";
@@ -116,6 +110,10 @@ export default function ProductMatchPage({ onAdd }: Props) {
     event.target.value = "";
     if (!file) return;
 
+    await processPhoto(file);
+  }
+
+  async function processPhoto(file: File) {
     const priorAnalysis = result?.analysis;
     const isRefinement = Boolean(priorAnalysis);
     setRefining(isRefinement);
@@ -142,6 +140,11 @@ export default function ProductMatchPage({ onAdd }: Props) {
       setRefining(false);
     }
   }
+
+  useEffect(() => {
+    const file = takeCommercePhoto();
+    if (file) void processPhoto(file);
+  }, []);
 
   const top = result?.candidates[0];
   const alternatives = result?.candidates.slice(1) || [];
@@ -335,7 +338,7 @@ export default function ProductMatchPage({ onAdd }: Props) {
                     ) : null}
 
                     <div className="sc-match-next__best-actions">
-                      {top.product.purchasable ? (
+                      {top.product.purchasable && retailPrice(top.product, true) && !result.needsClarification ? (
                         <button type="button" onClick={() => onAdd(String(top.product.id))}>
                           Add to cart
                         </button>

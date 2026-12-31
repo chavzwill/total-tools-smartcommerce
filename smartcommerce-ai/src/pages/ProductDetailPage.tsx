@@ -2,9 +2,12 @@ import { CheckCircle2, Heart, MapPin, Minus, Plus, ShoppingCart, Star } from "lu
 import { useEffect, useState } from "react";
 import { createApiClient } from "../apiClient";
 import Container from "../components/shared/Container";
-import { getProductById } from "../data/products";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
+import { useResolvedCatalogueProducts } from "../lib/useResolvedCatalogueProducts";
 import { getCommerceDataMode } from "../data/providerMode";
-import { routeHref } from "../lib/router";
+import { equipmentHref,getEquipmentFamily,isEquipmentProduct } from "../lib/equipmentWorkspace";
+import { offersService } from "../lib/storefrontServices";
+import { go, getRoute, routeHref } from "../lib/router";
 import {
   SHOPPING_BRANCH_CHANGED_EVENT,
   getShoppingBranch,
@@ -101,7 +104,8 @@ function providerPriceText(product: CommerceProduct | undefined, status: PriceLo
 }
 
 export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Props) {
-  const product = getProductById(id);
+  const resolved = useResolvedCatalogueProducts([id]);
+  const product = resolved.products.find(p=>p.id===id);
   const connected = getCommerceDataMode() === "connected";
   const [quantity, setQuantity] = useState(1);
   const [branch, setBranch] = useState<ShoppingBranch>(() => getShoppingBranch());
@@ -187,7 +191,32 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
     return () => { active = false; };
   }, [branch, connected, product?.id]);
 
-  if (!product) return <div className="demo-empty"><h1>Product not found</h1><a href={routeHref("/products")}>Return to products</a></div>;
+  useVoiceWorkspace({
+    path:getRoute().path,
+    key:[id,branch,priceLookupStatus,availability.lookupStatus,availability.branchId||""].join("|"),
+    help:"Try read specifications, what is the price, is it available, or switch to parts, repair or rental for supported equipment.",
+    prompt:question=>`Selected product: ${product?.name||id}, SKU ${product?.sku||"not supplied"}. Selected shopping branch: ${branch}. Customer question: ${question}. Do not assume stock, compatibility or price.`,
+    handle:command=>{
+      if(!product)return {text:"This product could not be found."};
+      if(command.kind==="mode"&&command.mode!=="buy"){
+        if(!isEquipmentProduct(product))return {text:"No equipment-specific workspace is declared for this product."};
+        if(command.mode==="rent"&&!offersService("rentals")||command.mode==="repair"&&(!offersService("repairs")||product.repairable===false))return {text:"This retailer does not offer that service."};
+        go(equipmentHref({family:getEquipmentFamily(product),productId:product.id},command.mode));return {text:"Opening "+command.mode+" for "+product.name+"."};
+      }
+      if(command.kind==="question"){
+        const q=command.text.toLowerCase();
+        if(/^(?:read|show|list|tell me) (?:the )?(?:product )?(?:specifications|specs|details)$/.test(q)){
+          const specs=Object.entries(product.specs).slice(0,8).map(([k,v])=>k+": "+v).join(". ");
+          return {text:(connected?"Catalogue specifications: ":"Sample catalogue specifications: ")+ (specs||"No specifications supplied.")};
+        }
+        const sameScope=String(providerProduct?.id)===String(product.id)&&(branch==="Online"?!availability.branchName:availability.branchName?.toLowerCase()===branch.toLowerCase());
+        if(/^(?:what is the price|what's the price|how much(?: is it| does it cost)?|price)$/.test(q))return {text:connected&&sameScope&&priceLookupStatus==="confirmed"?providerPriceText(providerProduct,priceLookupStatus,availability.branchId):"Live price has not been verified for this product."};
+        if(/^(?:is it available|where is it available|check stock|check availability|stock)$/.test(q))return {text:connected&&sameScope&&availability.lookupStatus==="confirmed"?availabilityText(availability,branch):"Live stock has not been verified. Select a branch to check availability."};
+      }
+    },
+  });
+
+  if (!product) return <div className="demo-empty"><h1>{resolved.loading?"Checking product…":"Product not available in the catalogue"}</h1><a href={routeHref("/products")}>Return to products</a></div>;
 
   // Do not render or enable purchase using the previous product/branch
   // during the render before the new asynchronous lookup starts.
@@ -200,7 +229,7 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
       : !currentScope || priceLookupStatus !== "confirmed" || !verifiedPrice || verifiedPrice.amount <= 0
         ? "Price unavailable"
         : purchaseBlockReason(availability, branch, quantity)
-    : undefined;
+    : "Live price unavailable";
   const displayPrice = connected
     ? currentScope ? providerPriceText(providerProduct, priceLookupStatus, availability.branchId) : providerProduct ? "Checking price…" : providerPriceText(undefined, priceLookupStatus)
     : product.price > 0
@@ -229,8 +258,9 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
             <button className="sc-detail-save" onClick={() => onWishlist(product.id)} aria-pressed={wished}><Heart size={18} fill={wished ? "currentColor" : "none"} /><span className="tt-sr-only">{wished ? "Remove from saved items" : "Save item"}</span></button>
           </div>
           <div className="sc-detail-mode-actions">
-            {product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Rent instead</a> : null}
-            <a href={routeHref(`/repairs?equipment=${encodeURIComponent(product.name)}`)}>Already own it? Start a repair</a>
+            {offersService("rentals") && product.rentable ? <a href={routeHref(`/rentals?q=${encodeURIComponent(product.name)}`)}>Rent instead</a> : null}
+            {offersService("repairs") && product.repairable!==false && isEquipmentProduct(product) ? <a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"repair"))}>Already own it? Start a repair</a>:null}
+            {isEquipmentProduct(product)&&<a href={routeHref(equipmentHref({family:getEquipmentFamily(product),productId:product.id},"parts"))}>Open machine & find parts</a>}
             <a href={routeHref(`/commercial?mode=quote&item=${encodeURIComponent(product.name)}`)}>Need volume pricing? Commercial enquiry</a>
             <a href={routeHref(`/assistant?prompt=${encodeURIComponent(`Help me decide if ${product.name} is right for my job`)}`)}>Ask SmartCommerce AI</a>
           </div>

@@ -2,6 +2,7 @@ import {
   Boxes,
   ClipboardList,
   Gauge,
+  Layers,
   PackageSearch,
   ReceiptText,
   ShoppingCart,
@@ -17,6 +18,7 @@ export type OperationsSection =
   | "repairs"
   | "technicians"
   | "inventory"
+  | "equipment-intelligence"
   | "purchasing"
   | "quotes"
   | "reports"
@@ -45,6 +47,7 @@ const sections: Array<{
   { id: "repairs", label: "Repairs", icon: Wrench },
   { id: "technicians", label: "Technicians", icon: UsersRound },
   { id: "inventory", label: "Inventory", icon: Boxes },
+  { id: "equipment-intelligence", label: "Equipment intelligence", icon: Layers },
   { id: "purchasing", label: "Purchasing", icon: PackageSearch },
   { id: "quotes", label: "Quotes", icon: ClipboardList },
   { id: "courier-security", label: "Courier verification & pickup", icon: UsersRound },
@@ -83,6 +86,8 @@ export default function OperationsWorkspace({
                 type="button"
                 className={item.id === section ? "is-active" : undefined}
                 aria-current={item.id === section ? "page" : undefined}
+                aria-label={item.label}
+                title={item.label}
                 onClick={() => onNavigate?.(item.id)}
                 data-guide-id={`operations-${item.id}`}
               >

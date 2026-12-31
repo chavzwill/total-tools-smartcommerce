@@ -2,7 +2,8 @@ import { CheckCircle2, Heart, PackageCheck, ShieldCheck, UserRound } from "lucid
 import { useEffect, useMemo, useState } from "react";
 import ProductTile from "../components/demo/ProductTile";
 import Container from "../components/shared/Container";
-import { getProductById, getProducts } from "../data/products";
+import { useResolvedCatalogueProducts } from "../lib/useResolvedCatalogueProducts";
+import type { Product } from "../types";
 import { getRentalById } from "../data/rentals";
 import {
   createCheckoutQuote,
@@ -37,9 +38,11 @@ export function CartPage({
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState(true);
   const [error, setError] = useState("");
+  const resolvedGuest=useResolvedCatalogueProducts(guestCart.map(item=>item.productId));
+  const guestProducts=new Map(resolvedGuest.products.map(p=>[p.id,p]));
   const guestItems = guestCart
-    .map((entry) => ({ entry, product: getProductById(entry.productId) }))
-    .filter((item): item is { entry: GuestCheckoutItem; product: NonNullable<ReturnType<typeof getProductById>> } => Boolean(item.product));
+    .map((entry) => ({ entry, product: guestProducts.get(entry.productId) }))
+    .filter((item): item is { entry: GuestCheckoutItem; product: Product } => Boolean(item.product));
   const guestTotal = guestItems.reduce((sum, item) => sum + item.product.price * item.entry.quantity, 0);
 
   useEffect(() => {
@@ -78,6 +81,8 @@ export function CartPage({
         </section>
         <Container className="demo-cart-layout sc-cart-premium">
           <section>
+            {resolvedGuest.loading&&<p role="status">Checking saved product identities…</p>}
+            {resolvedGuest.unresolved.map(id=><article className="demo-cart-item" key={id}><p>Product {id} could not be confirmed.</p><button onClick={()=>removeGuest(id)}>Remove</button></article>)}
             {guestItems.length ? guestItems.map(({ entry, product }) => (
               <article className="demo-cart-item sc-cart-line-premium" key={product.id}>
                 <img src={product.image} alt={product.name} />
@@ -95,7 +100,7 @@ export function CartPage({
                 <button className="sc-cart-remove" onClick={() => removeGuest(product.id)}>Remove</button>
               </article>
             )) : (
-              <div className="demo-empty"><PackageCheck size={35} /><h2>Your cart is empty</h2><p>Build a project list and come back when you’re ready.</p><a href={routeHref("/products")}>Browse products</a></div>
+              <div className="demo-empty"><PackageCheck size={35} /><h2>{guestCart.length?"Checking or unavailable products":"Your cart is empty"}</h2><p>Build a project list and come back when you’re ready.</p><a href={routeHref("/products")}>Browse products</a></div>
             )}
           </section>
           <aside className="sc-order-summary">
@@ -103,7 +108,7 @@ export function CartPage({
             <h2>Ready when you are.</h2>
             <div><span>Current catalogue estimate</span><strong>{money(guestTotal)}</strong></div>
             <div><span>Tax & delivery</span><strong>Verified next</strong></div>
-            <button className="sc-checkout-primary" disabled={!guestItems.length} onClick={() => go("/checkout")}>Checkout as guest</button>
+            <button className="sc-checkout-primary" disabled={!guestItems.length||resolvedGuest.loading||resolvedGuest.unresolved.length>0} onClick={() => go("/checkout")}>Checkout as guest</button>
             <button className="sc-checkout-secondary" type="button" onClick={() => go("/account?intent=cart")}><UserRound size={17} /> Sign in instead</button>
             <p><ShieldCheck size={16} /> Guest checkout uses server-side provider validation. Local catalogue prices are never treated as authoritative.</p>
           </aside>
@@ -213,9 +218,9 @@ export function CheckoutPage({ guestCart }: { guestCart: GuestCheckoutItem[] }) 
 }
 
 export function WishlistPage({ actions }: { actions: Actions }) {
-  const products = getProducts();
-  const items = products.filter((product) => actions.wishlist.includes(product.id));
-  return <div className="demo-page"><section className="demo-page-hero"><Container><span>Saved Items</span><h1>Wishlist</h1><p>Keep products together while planning the job.</p></Container></section><Container className="demo-page-content">{items.length ? <div className="demo-product-grid">{items.map((product) => <ProductTile product={product} wished compared={actions.compared.includes(product.id)} onWishlist={actions.onWishlist} onCompare={actions.onCompare} onAdd={actions.onAdd} key={product.id} />)}</div> : <div className="demo-empty"><Heart size={35} /><h2>No saved products yet</h2><a href={routeHref("/products")}>Explore products</a></div>}</Container></div>;
+  const resolved=useResolvedCatalogueProducts(actions.wishlist);
+  const items=resolved.products;
+  return <div className="demo-page"><section className="demo-page-hero"><Container><span>Saved Items</span><h1>Wishlist</h1><p>Keep products together while planning the job.</p></Container></section><Container className="demo-page-content">{resolved.loading&&<p role="status">Checking saved products…</p>}{resolved.unresolved.map(id=><p key={id}>Product {id} could not be confirmed. <button onClick={()=>actions.onWishlist(id)}>Remove</button></p>)}{items.length ? <div className="demo-product-grid">{items.map((product) => <ProductTile product={product} wished compared={actions.compared.includes(product.id)} onWishlist={actions.onWishlist} onCompare={actions.onCompare} onAdd={actions.onAdd} key={product.id} />)}</div> : <div className="demo-empty"><Heart size={35} /><h2>{resolved.loading||actions.wishlist.length?"Saved products not currently available":"No saved products yet"}</h2><a href={routeHref("/products")}>Explore products</a></div>}</Container></div>;
 }
 
 export function AccountPage() { return <CustomerAccountPage />; }

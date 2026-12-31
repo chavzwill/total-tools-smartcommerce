@@ -1,6 +1,6 @@
-import { Scale, ShoppingCart, X } from "lucide-react";
+import { Scale, ArrowRight, X } from "lucide-react";
 import Container from "../components/shared/Container";
-import { getProducts } from "../data/products";
+import { useResolvedCatalogueProducts } from "../lib/useResolvedCatalogueProducts";
 import { getCommerceDataMode } from "../data/providerMode";
 import { money } from "../lib/format";
 import { routeHref } from "../lib/router";
@@ -11,8 +11,9 @@ type Props = {
   onAdd: (id: string) => void;
 };
 
-export default function ComparePage({ compared, onCompare, onAdd }: Props) {
-  const products = getProducts().filter((product) => compared.includes(product.id));
+export default function ComparePage({ compared, onCompare }: Props) {
+  const resolved=useResolvedCatalogueProducts(compared);
+  const products=resolved.products;
   const connected = getCommerceDataMode() === "connected";
   const specKeys = Array.from(new Set(products.flatMap((product) => Object.keys(product.specs || {})))).slice(0, 10);
 
@@ -26,7 +27,9 @@ export default function ComparePage({ compared, onCompare, onAdd }: Props) {
         </Container>
       </section>
       <Container size="wide" className="demo-page-content">
-        {!products.length ? (
+        {resolved.loading?<div role="status" className="demo-empty">Checking selected products…</div>:null}
+        {resolved.unresolved.length>0&&<div role="status" className="demo-empty"><p>Some selected products could not be confirmed.</p>{resolved.unresolved.map(id=><button key={id} onClick={()=>onCompare(id)}>Remove unavailable item {id}</button>)}</div>}
+        {!resolved.loading&&!products.length ? (
           <div className="demo-empty">
             <Scale size={38} />
             <h2>No products selected for comparison</h2>
@@ -55,7 +58,7 @@ export default function ComparePage({ compared, onCompare, onAdd }: Props) {
                 {specKeys.map((key) => <tr key={key}><th scope="row">{key}</th>{products.map((product) => <td key={product.id}>{product.specs?.[key] || "—"}</td>)}</tr>)}
                 <tr>
                   <th scope="row">Action</th>
-                  {products.map((product) => <td key={product.id}><button type="button" className="demo-add-button" onClick={() => onAdd(product.id)}><ShoppingCart size={16} /> Add to Cart</button></td>)}
+                  {products.map((product) => <td key={product.id}><a className="demo-add-button" href={routeHref(`/product/${product.id}`)}>Verify price &amp; stock <ArrowRight size={16} /></a></td>)}
                 </tr>
               </tbody>
             </table>

@@ -1,3 +1,5 @@
+import { normalizeModelDirectoryQuery,parseModelDirectory,normalizeEquipmentFitmentQuery,parseEquipmentFitment,normalizeIndexedCatalogueQuery,indexedCatalogueScope,parseIndexedCataloguePage,unsupportedIndexed,invalidProviderQuery,normalizeRentalFleetQuery,serviceScope,parseRentalFleet,parseRentalAssetDetail,normalizeRentalWindow,parseRentalWindow,parseRepairCatalogue } from "./indexedProviderContracts.js";
+import { applyEquipmentIntelligence, parseEquipmentIntelligence } from "./equipmentIntelligence.js";
 import type {
   Branch,
   CommerceProduct,
@@ -38,6 +40,10 @@ export type TotalToolsPosReadAdapterOptions = {
   deploymentProtectionBypass?: string;
   defaultCurrency?: string;
   fetchImpl?: typeof fetch;
+  equipmentIntelligenceJson?: string;
+  indexedCatalogueV1?: boolean;
+  equipmentFitmentV1?: boolean;
+  serviceReadsV1?: boolean;
 };
 
 type JsonRecord = Record<string, unknown>;
@@ -107,21 +113,26 @@ const pageFromRows = <T>(items: T[], payload?: unknown): PlatformPage<T> => {
   const pageSize = record ? numberValue(record, ["pageSize", "page_size", "limit"]) : undefined;
   return {
     items,
-    total: total ?? items.length,
+    total: total ?? (record&&(record.hasNextPage===true||record.has_next_page===true||textValue(record,["nextCursor","next_cursor"])||page!==undefined)?undefined:items.length),
     page,
     pageSize,
+    cursor:record?textValue(record,["cursor"]):undefined,
+    nextCursor:record?textValue(record,["nextCursor","next_cursor"]):undefined,
     hasNextPage:
       typeof record?.hasNextPage === "boolean"
         ? record.hasNextPage
         : typeof record?.has_next_page === "boolean"
           ? record.has_next_page
-          : false,
+          : Boolean(record&&textValue(record,["nextCursor","next_cursor"]))||(total!==undefined&&page!==undefined&&pageSize!==undefined&&page*pageSize<total),
   };
 };
 
 export function createTotalToolsPosReadAdapter(
   options: TotalToolsPosReadAdapterOptions
 ): PosAdapter {
+  const enrichment=parseEquipmentIntelligence(options.equipmentIntelligenceJson);
+  if(!enrichment.ok)console.error("equipment_intelligence_configuration_rejected",{code:enrichment.reason});
+  const manifest=enrichment.ok?enrichment.manifest:undefined;
   const baseUrl = trimSlash(options.baseUrl);
   const requestFetch = options.fetchImpl ?? fetch;
   const apiKeyHeader = options.apiKeyHeader || "X-API-Key";
@@ -185,6 +196,12 @@ export function createTotalToolsPosReadAdapter(
     }
   };
 
+  const protocolRequest = async <T>(context:PosAdapterContext,path:string,query:Record<string,string|number|boolean|undefined>,parse:(data:unknown)=>PlatformApiResult<T>):Promise<PlatformApiResult<T>>=>{
+    const result=await request<unknown>(context,path,query);
+    if(!result.success)return {success:false,error:{code:"PROVIDER_PROTOCOL_UNAVAILABLE",message:"The configured provider could not confirm this request.",retryable:result.error.retryable},requestId:context.requestId};
+    return {...parse(result.data),requestId:context.requestId};
+  };
+
   const mapBranch = (context: PosAdapterContext, row: JsonRecord): Branch | undefined => {
     const id = textValue(row, ["id", "branch_id", "branchId"]);
     const name = textValue(row, ["name", "branch_name", "branchName"]);
@@ -240,6 +257,12 @@ export function createTotalToolsPosReadAdapter(
       "oemPartNumber",
       "mpn",
     ]);
+    const family=textValue(row,["equipment_family","equipment_type","machine_family","machine_type"]);
+    const variant=textValue(row,["model_variant","equipment_revision","variant"]);
+    const compatible=textValue(row,["compatible_models","model_compatibility","fits_models"]);
+    const assembly=textValue(row,["assembly_group","assembly","parts_group"]);
+    const parentPart=textValue(row,["parent_part_number","parent_oem_part_number"]);
+    const reference=textValue(row,["diagram_reference","illustration_reference"]);
     const serviceFlag = booleanValue(row, ["is_service", "service"]);
     const rentalFlag = booleanValue(row, ["is_rental", "rental"]);
     const explicitRentable = booleanValue(row, ["rentable", "is_rentable", "rental_enabled"]);
@@ -252,7 +275,7 @@ export function createTotalToolsPosReadAdapter(
     const branchStockVerified = Boolean(expectedBranchId &&
       returnedBranchId === expectedBranchId && branchQuantity !== undefined);
 
-    return {
+    const product:CommerceProduct={
       id,
       businessAccountId: context.businessAccountId,
       sku: textValue(row, ["sku", "item_code", "product_code", "code"]),
@@ -287,6 +310,13 @@ export function createTotalToolsPosReadAdapter(
         ...(brand ? { Brand: brand } : {}),
         ...(modelNumber && !manufacturerPartNumber ? { Model: modelNumber } : {}),
         ...(manufacturerPartNumber ? { "Manufacturer Part Number": manufacturerPartNumber } : {}),
+        ...(family?{"Equipment Family":family}:{}),
+        ...(variant?{"Model Variant":variant}:{}),
+        ...(compatible?{"Compatible Models":compatible}:{}),
+        ...(assembly?{Assembly:assembly}:{}),
+        ...(parentPart?{"Parent Part Number":parentPart}:{}),
+        ...(reference?{"Diagram Reference":reference}:{}),
+        ...(serviceFlag===true?{"Item Type":"service"}:row.equipment_kind==="machine"||row.equipment_kind==="part"?{"Item Type":row.equipment_kind}:{}),
         ...(productType ? { productType } : {}),
         ...(numberValue(row, ["stock_qty"]) !== undefined
           ? { stockQuantity: numberValue(row, ["stock_qty"]) as number }
@@ -304,6 +334,7 @@ export function createTotalToolsPosReadAdapter(
           : {}),
       },
     };
+    return applyEquipmentIntelligence(product,context,manifest);
   };
 
   const inventoryFromProduct = (
@@ -367,6 +398,7 @@ export function createTotalToolsPosReadAdapter(
                 invoices: false,
                 rentals: false,
                 repairs: false,
+                metadata: { indexedCatalogueConfigured:options.indexedCatalogueV1===true, equipmentFitmentConfigured:options.indexedCatalogueV1===true&&options.equipmentFitmentV1===true, serviceReadsConfigured:options.serviceReadsV1===true, serviceWrites:false },
                 commercialQuotes: false,
               },
             },
@@ -393,6 +425,29 @@ export function createTotalToolsPosReadAdapter(
     },
 
     async searchProducts(context, query?: ProductSearchQuery) {
+      // Existing assistant and photo-match engines request a small, single
+      // search result page. When the native provider is certified, preserve
+      // their bounded intent rather than forwarding an unbounded legacy read.
+      if(query?.discoveryMode==="model-reference-v1"){
+        if(!options.indexedCatalogueV1||!options.equipmentFitmentV1)return unsupportedIndexed();
+        const scope=normalizeModelDirectoryQuery(query);
+        if(!scope)return invalidProviderQuery();
+        return protocolRequest(context,"/api/smartcommerce/v1/equipment-models",serviceScope(context,scope),data=>parseModelDirectory(data,context,scope));
+      }
+      if(query?.discoveryMode==="fitment-v1"){
+        if(!options.indexedCatalogueV1||!options.equipmentFitmentV1)return unsupportedIndexed();
+        const scope=normalizeEquipmentFitmentQuery(query);
+        if(!scope)return invalidProviderQuery();
+        return protocolRequest(context,"/api/smartcommerce/v1/equipment-fitment",serviceScope(context,scope),data=>parseEquipmentFitment(data,context,scope,row=>mapProduct(context,row)));
+      }
+      if(query?.equipmentKind!==undefined&&(!options.indexedCatalogueV1||!options.equipmentFitmentV1||query.discoveryMode!=="indexed-v1")||query?.fitmentProductId!==undefined||query?.fitmentModelKey!==undefined)return invalidProviderQuery();
+      const nativeBoundedSearch=options.indexedCatalogueV1===true&&typeof query?.search==="string"&&typeof query?.pageSize==="number"&&query.pageSize>=1&&query.pageSize<=48&&query.page===undefined&&query.cursor===undefined&&query.tags===undefined&&query.includeInactive===undefined&&query.metadata===undefined;
+      if(query?.discoveryMode!==undefined||nativeBoundedSearch){
+        if(!options.indexedCatalogueV1||query?.discoveryMode!==undefined&&query.discoveryMode!=="indexed-v1")return unsupportedIndexed();
+        const normalized=normalizeIndexedCatalogueQuery(query!);
+        if(!normalized)return invalidProviderQuery();
+        return protocolRequest(context,"/api/smartcommerce/v1/catalogue",indexedCatalogueScope(context,normalized),data=>parseIndexedCataloguePage(data,context,normalized,row=>mapProduct(context,row,normalized.branchId)));
+      }
       const result = await request<unknown>(context, "/api/products", {
         search: query?.search,
         category_id: query?.categoryId,
@@ -401,6 +456,7 @@ export function createTotalToolsPosReadAdapter(
         barcode: query?.barcode,
         page: query?.page,
         limit: query?.pageSize,
+        cursor: query?.cursor,
       });
       if (!result.success) return result;
       const rows = rowsFromPayload(result.data);
@@ -496,9 +552,27 @@ export function createTotalToolsPosReadAdapter(
       };
     },
 
-    listRentalAssets: async (_context: PosAdapterContext, _query?: RentalAssetQuery): Promise<PlatformApiResult<PlatformPage<RentalAsset>>> => unsupported("Rental asset listing"),
-    getRentalAssetById: async (): Promise<PlatformApiResult<RentalAsset>> => unsupported("Rental asset lookup"),
-    getRentalAvailability: async (_context: PosAdapterContext, _query: RentalAvailabilityQuery): Promise<PlatformApiResult<InventoryAvailability[]>> => unsupported("Rental availability"),
+    async listRentalAssets(context,query){
+      if(!options.serviceReadsV1)return unsupported("Rental asset listing");
+      const normalized=normalizeRentalFleetQuery(query);
+      if(!normalized)return invalidProviderQuery();
+      return protocolRequest(context,"/api/smartcommerce/v1/rental-assets",serviceScope(context,normalized),data=>parseRentalFleet(data,context,normalized));
+    },
+    async getRentalAssetById(context,rentalAssetId){
+      if(!options.serviceReadsV1)return unsupported("Rental asset lookup");
+      if(typeof rentalAssetId!=="string"||!rentalAssetId.trim()||rentalAssetId.length>200)return invalidProviderQuery();
+      return protocolRequest(context,"/api/smartcommerce/v1/rental-assets/"+encodeURIComponent(rentalAssetId),serviceScope(context,{rentalAssetId}),data=>parseRentalAssetDetail(data,context,rentalAssetId));
+    },
+    async getRentalAvailability(context,query){
+      if(!options.serviceReadsV1)return unsupported("Rental availability");
+      const normalized=normalizeRentalWindow(query);
+      if(!normalized)return invalidProviderQuery();
+      return protocolRequest(context,"/api/smartcommerce/v1/rental-availability",serviceScope(context,normalized),data=>parseRentalWindow(data,context,normalized));
+    },
+    async listRepairCatalog(context){
+      if(!options.serviceReadsV1)return unsupported("Repair catalogue");
+      return protocolRequest(context,"/api/smartcommerce/v1/repair-catalogue",serviceScope(context,{}),data=>parseRepairCatalogue(data,context));
+    },
     createRentalReservation: async (_context: PosAdapterContext, _request: RentalReservationRequest): Promise<PlatformApiResult<RentalReservationResult>> => unsupported("Rental reservation creation"),
     createRepairRequest: async (_context: PosAdapterContext, _request: RepairRequest): Promise<PlatformApiResult<RepairJob>> => unsupported("Repair request creation"),
     getRepairJobById: async (): Promise<PlatformApiResult<RepairJob>> => unsupported("Repair job lookup"),

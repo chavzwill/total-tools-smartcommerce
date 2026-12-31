@@ -66,6 +66,10 @@ export const createConfiguredTotalToolsAdapter = (): PosAdapter => {
       "X-API-Key",
     deploymentProtectionBypass:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_VERCEL_BYPASS_SECRET?.trim() || undefined,
+    equipmentIntelligenceJson:process.env.SMARTCOMMERCE_EQUIPMENT_INTELLIGENCE_JSON,
+    indexedCatalogueV1:process.env.SMARTCOMMERCE_POS_INDEXED_CATALOGUE_V1==="1",
+    equipmentFitmentV1:process.env.SMARTCOMMERCE_POS_EQUIPMENT_V1==="1",
+    serviceReadsV1:process.env.SMARTCOMMERCE_POS_SERVICE_READS_V1==="1",
     defaultCurrency:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_CURRENCY?.trim() || "JMD",
     fetchImpl: createHardenedServerFetch({ timeoutMs: 7000, maxResponseBytes: 2_000_000 }),

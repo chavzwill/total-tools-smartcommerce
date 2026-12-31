@@ -1,3 +1,4 @@
+import { collectCataloguePages } from "../lib/cataloguePagination";
 import rentalImage from "../assets/services/equipment-rentals.jpg";
 import generatorImage from "../assets/generator-optimized.jpg";
 import excavatorImage from "../assets/products/mini-excavator.jpg";
@@ -17,7 +18,7 @@ import {
   createSmartCommercePlatformApi,
   type ApiClientOptions,
 } from "../apiClient";
-import { getCommerceDataMode } from "./providerMode";
+import { indexedEquipmentEnabled,getCommerceDataMode } from "./providerMode";
 import {
   getPhysicalShoppingBranch,
   SHOPPING_BRANCH_CHANGED_EVENT,
@@ -151,7 +152,7 @@ const providerAvailabilityLabel = (asset: RentalAsset) => {
   }
 };
 
-const mapPlatformRentalAsset = (
+export const mapPlatformRentalAsset = (
   asset: RentalAsset,
   product?: CommerceProduct,
   branchName?: string,
@@ -174,6 +175,9 @@ const mapPlatformRentalAsset = (
 
   return {
     id: String(asset.id),
+    productId: asset.productId ? String(asset.productId) : undefined,
+    branchId: asset.branchId ? String(asset.branchId) : undefined,
+    branchName,
     name: asset.name || product?.name || asset.assetTag || asset.productId || String(asset.id),
     category,
     dailyRate: typeof ratePlan?.dailyRate === "number" ? ratePlan.dailyRate : 0,
@@ -187,6 +191,7 @@ const mapPlatformRentalAsset = (
         ? `Provider branch: ${asset.branchId}`
         : "Branch availability requires provider confirmation",
     image: productImage || rentalImages[String(asset.id)] || rentalImage,
+    equipmentImage:productImage||null,
     description: String(
       product?.description ||
       asset.attributes?.description ||
@@ -202,6 +207,7 @@ const mapPlatformRentalAsset = (
 const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
   const connected = getCommerceDataMode() === "connected";
   let snapshot = connected ? [] : temporaryRentalFallback;
+  let availabilityStatus:"loading"|"ready"|"error"=connected?"loading":"ready";
   let lastSyncResult: PlatformApiResult<PlatformSyncResult> | undefined;
   let refreshPromise: Promise<RentalItem[]> | undefined;
   const listeners = new Set<(snapshot: RentalItem[]) => void>();
@@ -216,6 +222,7 @@ const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
     getSnapshot() {
       return snapshot;
     },
+    getCatalogueStatus(){return availabilityStatus;},
 
     getLastSyncResult() {
       return lastSyncResult;
@@ -269,6 +276,7 @@ const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
 
         if (selectedBranch) {
           if (!branchResult.success) {
+            availabilityStatus="error";
             snapshot = [];
             notify();
             return snapshot;
@@ -277,6 +285,7 @@ const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
             (branch) => branch.name.trim().toLowerCase() === selectedBranch.toLowerCase(),
           );
           if (!resolved) {
+            availabilityStatus="error";
             snapshot = [];
             notify();
             return snapshot;
@@ -285,27 +294,33 @@ const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
           branchName = resolved.name;
         }
 
-        const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
-        const result = await client.get<PlatformPage<RentalAsset>>(`/platform/rentals${query}`);
-        if (!result.success) {
+        const result=await collectCataloguePages<RentalAsset>(page=>{
+          const params=new URLSearchParams({page:String(page.page),pageSize:String(page.pageSize)});
+          if(page.cursor)params.set("cursor",page.cursor);
+          if(branchId)params.set("branchId",branchId);
+          return client.get<PlatformPage<RentalAsset>>("/platform/rentals?"+params);
+        });
+        if (!result.ok) {
+          availabilityStatus="error";
           snapshot = [];
           notify();
           return snapshot;
         }
 
         const assets = branchId
-          ? result.data.items.filter((asset) => String(asset.branchId || "") === branchId)
-          : result.data.items;
+          ? result.items.filter((asset) => String(asset.branchId || "") === branchId)
+          : result.items;
         const productIds = Array.from(new Set(
           assets.map((asset) => asset.productId ? String(asset.productId) : "").filter(Boolean),
         ));
         const productEntries = await mapWithConcurrency(productIds, 8, async (productId) => {
           const productResult = await client.get<CommerceProduct>(`/platform/products/${encodeURIComponent(productId)}`);
-          return [productId, productResult.success ? productResult.data : undefined] as const;
+          return [productId, productResult.success&&String(productResult.data.id)===productId&&productResult.data.active===true ? productResult.data : undefined] as const;
         });
         const products = new Map(productEntries);
         const branchNames = new Map(branches.map((branch) => [String(branch.id), branch.name]));
 
+        availabilityStatus="ready";
         snapshot = assets.map((asset) => mapPlatformRentalAsset(
           asset,
           asset.productId ? products.get(String(asset.productId)) : undefined,
@@ -313,7 +328,7 @@ const createRentalDataProvider = (options: RentalDataProviderOptions = {}) => {
         ));
         notify();
         return snapshot;
-      })().finally(() => {
+      })().catch(()=>{availabilityStatus="error";snapshot=[];notify();return snapshot;}).finally(() => {
         refreshPromise = undefined;
       });
 
@@ -447,14 +462,17 @@ export const deleteRentalAssetWithPlatform = rentalDataProvider.deleteRentalAsse
 export const rentals: RentalItem[] = rentalDataProvider.getSnapshot();
 export const findRental = (id: string) => rentals.find((rental) => rental.id === id);
 export const getRentals = () => rentalDataProvider.getSnapshot();
+export const getRentalCatalogueStatus=()=>rentalDataProvider.getCatalogueStatus();
 export const getRentalById = (id: string) =>
   rentalDataProvider.getSnapshot().find((rental) => rental.id === id);
 
 if (typeof window !== "undefined" && getCommerceDataMode() === "connected") {
-  window.setTimeout(() => {
-    void rentalDataProvider.refresh();
-  }, 0);
-  window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT, () => {
-    void rentalDataProvider.refresh();
-  });
+  // The native machine workspace performs exact asset queries. Avoid an eager
+  // fleet-wide snapshot solely because the shared rental module was imported.
+  const refreshForRoute=()=>{
+    if(!indexedEquipmentEnabled()||window.location.hash.slice(1).split("?")[0]==="/rentals")void rentalDataProvider.refresh();
+  };
+  window.setTimeout(refreshForRoute,0);
+  window.addEventListener(SHOPPING_BRANCH_CHANGED_EVENT,refreshForRoute);
+  if(indexedEquipmentEnabled())window.addEventListener("hashchange",refreshForRoute);
 }

@@ -34,6 +34,12 @@ export type PlatformApiResult<T> =
     };
 
 export type PlatformPage<T> = {
+  /** Provider-issued stable catalogue revision; required for indexed continuation. */
+  snapshotRevision?: string;
+  discoveryMode?: "indexed-v1" | "fitment-v1" | "model-reference-v1";
+  fitmentModelKey?: string | null;
+  fitmentModels?: import("../lib/modelReference.mjs").ModelReferenceSummary[];
+  fitmentReference?: import("../lib/modelReference.mjs").ApprovedModelReference;
   items: T[];
   total?: number;
   page?: number;
@@ -149,6 +155,11 @@ export type InventoryAvailability = {
   metadata?: PlatformMetadata;
 };
 
+export type EquipmentDiagramEvidence = {
+  image:string; assembledImage?:string; sourceTitle:string; sourceUrl:string;
+  hotspots:readonly {assembly:string;x:number;y:number}[];
+};
+
 export type CommerceProduct = {
   id: PlatformEntityId;
   businessAccountId: PlatformEntityId;
@@ -164,6 +175,7 @@ export type CommerceProduct = {
   purchasable?: boolean;
   rentable?: boolean;
   repairable?: boolean;
+  equipmentDiagram?: EquipmentDiagramEvidence;
   taxable?: boolean;
   tags?: string[];
   attributes?: Record<string, string | number | boolean | null>;

@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 
-async function loadModule(path) {
+async function moduleUrl(path) {
   const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const javascript = ts.transpileModule(source, {
+  let javascript = ts.transpileModule(source, {
     fileName: path,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText;
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
+  if(path.endsWith("indexedProviderContracts.ts"))javascript=javascript.replace(JSON.stringify("../lib/modelReference.mjs"),JSON.stringify(new URL("../src/lib/modelReference.mjs",import.meta.url).href));
+  if(path.endsWith("totalToolsPosReadAdapter.ts"))javascript=javascript.replace('"./equipmentIntelligence.js"',JSON.stringify(await moduleUrl("../src/integrations/equipmentIntelligence.ts"))).replace('"./indexedProviderContracts.js"',JSON.stringify(await moduleUrl("../src/integrations/indexedProviderContracts.ts")));
+  return `data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`;
 }
+const loadModule=async path=>import(await moduleUrl(path));
 
 const { retailPrice, quoteLine, quoteTotal } = await loadModule("../src/server/commerce/quotePricing.ts");
 const { createTotalToolsPosReadAdapter } = await loadModule("../src/integrations/totalToolsPosReadAdapter.ts");

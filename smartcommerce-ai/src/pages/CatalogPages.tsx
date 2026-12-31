@@ -4,11 +4,15 @@ import CategoryCard from "../components/demo/CategoryCard";
 import ProductTile from "../components/demo/ProductTile";
 import Container from "../components/shared/Container";
 import { getCategories, getProducts } from "../data/products";
-import { getCommerceDataMode } from "../data/providerMode";
+import { getCommerceDataMode,indexedCatalogueEnabled } from "../data/providerMode";
+import IndexedCataloguePage from "./IndexedCataloguePage";
 import { loadBranchCatalogue } from "../lib/branchCatalogue";
 import { slugify } from "../lib/format";
-import { routeHref } from "../lib/router";
+import { go, getRoute, routeHref } from "../lib/router";
 import { getShoppingBranch } from "../lib/shoppingBranch";
+import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
+import { describeVoiceChoices, matchVoiceChoice } from "../lib/voiceCommands";
+import { equipmentHref, getEquipmentFamily, isEquipmentProduct } from "../lib/equipmentWorkspace";
 import type { Category, Product } from "../types";
 
 const subcategories: Record<string, string[]> = {
@@ -258,6 +262,28 @@ function ProductResults({
     return result;
   }, [comparableCurrency, connected, items, state]);
 
+  useVoiceWorkspace({
+    path:getRoute().path,
+    key:[title,loadStatus,state.query,state.sort,...visible.map(p=>p.id)].join("|"),
+    help:"Try search for a product, list results, select product followed by its name or SKU, or open equipment followed by a machine family.",
+    prompt:question=>`Current catalogue: ${title}. Search: ${state.query}. Customer question: ${question}. Use verified catalogue data only.`,
+    handle:command=>{
+      if(command.kind==="search"&&command.target==="products"){
+        setDraftQuery(command.query);setState(previous=>({...previous,query:command.query}));
+        return {text:"Searching for "+command.query+". Say list results to hear the matches."};
+      }
+      if((command.kind==="list"||command.kind==="select")&&["product","model","result"].includes(command.target)){
+        if(loadStatus!=="ready")return {text:"The catalogue is not ready. Wait for the provider result on screen."};
+        const choices=visible.map(p=>({label:p.name,aliases:[p.sku],value:p}));
+        if(command.kind==="list")return {text:describeVoiceChoices(choices,"matching products")};
+        const found=matchVoiceChoice(command.query,choices).matches;
+        if(found.length!==1)return {text:found.length?"More than one result matches. "+describeVoiceChoices(found,"matches"):"No unique match. Say list results or say the exact name or SKU."};
+        const product=found[0].value;
+        go(isEquipmentProduct(product)?equipmentHref({family:getEquipmentFamily(product),productId:product.id},"buy"):"/product/"+encodeURIComponent(product.id));
+        return {text:"Opening "+product.name+"."};
+      }
+    }
+  });
   const activeFilters = [
     ...state.categories.map((value) => ["Category", value] as const),
     ...state.brands.map((value) => ["Brand", value] as const),
@@ -333,12 +359,12 @@ function ProductResults({
   );
 }
 
-export function ProductsPage({ actions }: { actions: Actions }) {
+function LegacyProductsPage({ actions }: { actions: Actions }) {
   const catalogue = useGroundedCatalogue();
   return <ProductResults items={catalogue.products} title="Products" description="Search, filter, compare, and move between buying, rental, repair, and guided assistance where the data supports it." actions={actions} loadStatus={catalogue.status} loadError={catalogue.error} />;
 }
 
-export function CategoryPage({ slug, subcategory, actions }: { slug: string; subcategory?: string; actions: Actions }) {
+function LegacyCategoryPage({ slug, subcategory, actions }: { slug: string; subcategory?: string; actions: Actions }) {
   const catalogue = useGroundedCatalogue();
   const categories = catalogue.categories.length ? catalogue.categories : getCategories();
   const products = catalogue.products;
@@ -354,7 +380,11 @@ export function CategoriesPage() {
   return <div className="demo-page"><section className="demo-page-hero"><Container><span>Departments</span><h1>Shop by category</h1><p>Move from the job requirement to the relevant department without digging through a giant menu.</p></Container></section><Container className="demo-page-content">{categories.length ? <div className="demo-category-grid">{categories.map((category) => <CategoryCard category={category} key={category.name} />)}</div> : <div className="demo-empty"><h2>No categories returned</h2><p>The connected provider has not supplied category data yet.</p></div>}</Container></div>;
 }
 
-export function SearchPage({ query, actions }: { query: string; actions: Actions }) {
+function LegacySearchPage({ query, actions }: { query: string; actions: Actions }) {
   const catalogue = useGroundedCatalogue();
   return <ProductResults items={catalogue.products} title={query ? `Search results for “${query}”` : "Search products"} description="Search the current catalogue and refine the result with compatible filters." actions={actions} initialQuery={query} loadStatus={catalogue.status} loadError={catalogue.error} />;
 }
+
+export function ProductsPage({actions}:{actions:Actions}){return indexedCatalogueEnabled()?<IndexedCataloguePage actions={actions} title="Products"/>:<LegacyProductsPage actions={actions}/>;}
+export function CategoryPage({slug,subcategory,actions}:{slug:string;subcategory?:string;actions:Actions}){return indexedCatalogueEnabled()?<IndexedCataloguePage key={slug} actions={actions} title="Category" categorySlug={slug} initialQuery={subcategory?.replace(/-/g," ")}/>:<LegacyCategoryPage slug={slug} subcategory={subcategory} actions={actions}/>;}
+export function SearchPage({query,actions}:{query:string;actions:Actions}){return indexedCatalogueEnabled()?<IndexedCataloguePage key={query} actions={actions} title="Search products" initialQuery={query}/>:<LegacySearchPage query={query} actions={actions}/>;}

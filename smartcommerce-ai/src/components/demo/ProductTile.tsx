@@ -1,5 +1,7 @@
 import { Eye, Heart, Scale, ShoppingCart, Star } from "lucide-react";
 import { getCommerceDataMode } from "../../data/providerMode";
+import { equipmentHref, getEquipmentFamily, isEquipmentProduct } from "../../lib/equipmentWorkspace";
+import { offersService } from "../../lib/storefrontServices";
 import { money } from "../../lib/format";
 import { go, routeHref } from "../../lib/router";
 import type { Product } from "../../types";
@@ -25,8 +27,10 @@ function formatConnectedPrice(product: Product) {
 
 export default function ProductTile({ product, wished, compared, onWishlist, onCompare, onAdd }: Props) {
   const connected = getCommerceDataMode() === "connected";
+  const equipment = isEquipmentProduct(product);
+  const detailHref = routeHref(equipment ? equipmentHref({family:getEquipmentFamily(product),productId:product.id}) : `/product/${product.id}`);
   const keySpec = Object.entries(product.specs || {}).find(([, value]) => value?.trim());
-  const purchaseBlockedReason = connected ? product.purchaseBlockedReason : undefined;
+  const purchaseBlockedReason = connected ? product.purchaseBlockedReason || (!(product.price > 0) ? "Price unavailable" : undefined) : "Live price unavailable";
 
   const handleCompare = () => {
     if (compared) {
@@ -38,18 +42,18 @@ export default function ProductTile({ product, wished, compared, onWishlist, onC
 
   return (
     <article className="demo-product-card sc-product-card">
-      <a className="demo-product-card__image" href={routeHref(`/product/${product.id}`)}>
+      <a className="demo-product-card__image" href={detailHref}>
         <img src={product.image} alt={product.name} loading="lazy" decoding="async" />
         {connected && product.badge ? <span>{product.badge}</span> : null}
-        {product.rentable ? <b>Rentable</b> : null}
+        {offersService("rentals") && product.rentable ? <b>Rentable</b> : null}
       </a>
       <div className="demo-product-card__body">
         <small className="sc-product-card__category">{product.category}<span aria-hidden="true"> · </span><span>SKU {product.sku}</span></small>
-        <a className="sc-product-card__title" href={routeHref(`/product/${product.id}`)}><h3>{product.name}</h3></a>
+        <a className="sc-product-card__title" href={detailHref}><h3>{product.name}</h3></a>
         {keySpec ? <p className="sc-product-card__spec"><strong>{keySpec[0]}:</strong> {keySpec[1]}</p> : null}
         {connected && product.rating > 0 && product.reviews > 0 ? <div className="demo-rating"><Star size={14} fill="currentColor" /> {product.rating} <span>({product.reviews})</span></div> : null}
         <div className="sc-product-card__commerce">
-          {connected ? <><strong className="demo-price">{formatConnectedPrice(product)}</strong><p className="demo-stock">{product.stockStatus || "Availability unavailable"}</p></> : <><strong className="demo-price">{product.price > 0 ? money(product.price) : "Price verified at checkout"}</strong><p className="sc-product-card__preview-note">Demo catalogue · live price and stock are verified before checkout.</p></>}
+          {connected ? <><strong className="demo-price">{formatConnectedPrice(product)}</strong>{product.indexedCataloguePrice&&product.price>0&&<small>Catalogue price · verify in details</small>}<p className="demo-stock">{product.stockStatus || "Availability unavailable"}</p></> : <><strong className="demo-price">{product.price > 0 ? money(product.price) : "Price verified at checkout"}</strong><p className="sc-product-card__preview-note">Demo catalogue · purchasing is unavailable until live data is verified.</p></>}
         </div>
         <button className="demo-add-button" disabled={Boolean(purchaseBlockedReason)} onClick={() => { if (!purchaseBlockedReason) onAdd(product.id); }} type="button"><ShoppingCart size={17} /> {purchaseBlockedReason || "Add to Cart"}</button>
         <div className="demo-card-tools" aria-label={`More actions for ${product.name}`}>

@@ -60,6 +60,10 @@ const createConfiguredAdapter = (): PosAdapter => {
       "X-API-Key",
     deploymentProtectionBypass:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_VERCEL_BYPASS_SECRET?.trim() || undefined,
+    equipmentIntelligenceJson:process.env.SMARTCOMMERCE_EQUIPMENT_INTELLIGENCE_JSON,
+    indexedCatalogueV1:process.env.SMARTCOMMERCE_POS_INDEXED_CATALOGUE_V1==="1",
+    equipmentFitmentV1:process.env.SMARTCOMMERCE_POS_EQUIPMENT_V1==="1",
+    serviceReadsV1:process.env.SMARTCOMMERCE_POS_SERVICE_READS_V1==="1",
     defaultCurrency:
       process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_CURRENCY?.trim() || "JMD",
   });
@@ -115,6 +119,16 @@ const toFetchRequest = async (request: IncomingMessage) => {
   });
 
   const method = request.method || "GET";
+  // The deployed public gateway injects configured merchant scope for reads.
+  // Mirror that behavior locally without trusting browser-supplied identities.
+  if(method==="GET"){
+    headers.delete("x-business-account-id");headers.delete("x-provider-id");
+    headers.delete("x-actor-id");headers.delete("x-connection-id");
+    const businessId=process.env.SMARTCOMMERCE_BUSINESS_ACCOUNT_ID;
+    const providerId=process.env.SMARTCOMMERCE_PROVIDER_ID||(process.env.SMARTCOMMERCE_TOTAL_TOOLS_POS_URL?"total-tools-pos":undefined);
+    if(businessId)headers.set("x-business-account-id",businessId);
+    if(providerId)headers.set("x-provider-id",providerId);
+  }
   const url = `http://${headers.get("host") || "localhost"}${request.url || "/"}`;
   const body =
     method === "GET" || method === "HEAD"

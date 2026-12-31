@@ -25,7 +25,7 @@ const invariants = [
   [productMatch.includes('from "./shoppingBranch"') && productMatch.includes("getPhysicalShoppingBranch()"), "Product Match resolves branch context from the shared utility"],
   [assistant.includes('from "../lib/shoppingBranch"') && assistant.includes("setShoppingBranch(branchName)"), "AI alternate-branch actions use the shared setter"],
   [assistant.includes("Switch to {item.branchName}"), "provider-confirmed alternate branches are actionable"],
-  [assistant.includes("void submitPrompt(prompt)"), "switching branch refreshes the current AI request against the new branch"],
+  [assistant.includes("void submitPrompt(task.text, task.context)") && assistant.includes("SHOPPING_BRANCH_CHANGED_EVENT, refresh"), "switching branch refreshes the current AI request against the new branch"],
   [!advisor.includes('const SHOPPING_BRANCH_KEY = "smartcommerce_shopping_branch_v1"'), "advisor no longer duplicates the branch storage key"],
   [!productMatch.includes('const SHOPPING_BRANCH_KEY = "smartcommerce_shopping_branch_v1"'), "Product Match no longer duplicates the branch storage key"],
   [!mobileNav.includes('const SHOPPING_BRANCH_KEY = "smartcommerce_shopping_branch_v1"'), "mobile navigation no longer duplicates the branch storage key"],

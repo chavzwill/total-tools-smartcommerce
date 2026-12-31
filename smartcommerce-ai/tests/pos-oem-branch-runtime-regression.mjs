@@ -4,14 +4,17 @@ import ts from "typescript";
 
 // Exercise the actual TypeScript implementations, not just source-text markers.
 // These two modules import types only, so transpilation needs no app server.
-async function loadModule(path) {
+async function moduleUrl(path) {
   const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const javascript = ts.transpileModule(source, {
+  let javascript = ts.transpileModule(source, {
     fileName: path,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText;
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
+  if(path.endsWith("indexedProviderContracts.ts"))javascript=javascript.replace(JSON.stringify("../lib/modelReference.mjs"),JSON.stringify(new URL("../src/lib/modelReference.mjs",import.meta.url).href));
+  if(path.endsWith("totalToolsPosReadAdapter.ts"))javascript=javascript.replace('"./equipmentIntelligence.js"',JSON.stringify(await moduleUrl("../src/integrations/equipmentIntelligence.ts"))).replace('"./indexedProviderContracts.js"',JSON.stringify(await moduleUrl("../src/integrations/indexedProviderContracts.ts")));
+  return `data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`;
 }
+const loadModule=async path=>import(await moduleUrl(path));
 
 // The catalogue uses a least-privileged server-only credential, while order
 // delivery retains its independent POS write authorization.

@@ -36,11 +36,14 @@ function valuesFor(product: Product, aliases: readonly string[]) {
 }
 
 function readFirst(product: Product, aliases: readonly string[]) {
-  return valuesFor(product, aliases)[0] || "";
+  const values=valuesFor(product,aliases);
+  return new Set(values.map(normalize)).size===1?values[0]:"";
 }
 
 function readList(product: Product, aliases: readonly string[]) {
-  return Array.from(new Set(valuesFor(product, aliases).flatMap(splitList)));
+  const groups=valuesFor(product,aliases).map(splitList);
+  if(new Set(groups.map(group=>[...new Set(group.map(normalize))].sort().join("|"))).size>1)return [];
+  return groups[0]?Array.from(new Set(groups[0])):[];
 }
 
 function fallbackEquipmentType(product: Product, partLike: boolean) {
@@ -126,7 +129,7 @@ export type FitmentPartNode = {
   children: FitmentPartNode[];
 };
 
-function modelKey(brand: string, equipmentType: string, model: string, variant = "") {
+export function modelKey(brand: string, equipmentType: string, model: string, variant = "") {
   return [brand, equipmentType, model, variant].map(normalize).join("::");
 }
 
@@ -134,7 +137,7 @@ function partIdentity(part: FitmentPart) {
   return `${part.product?.id || "reference"}::${normalize(part.partNumber)}::${normalize(part.assembly)}`;
 }
 
-export function buildPartsFitmentIndex(products: Product[], references: ReferenceFitmentModel[] = []): PartsFitmentIndex {
+export function buildPartsFitmentIndex(products: Product[], references: ReferenceFitmentModel[] = [], scopedModelKey?:string): PartsFitmentIndex {
   const models = new Map<string, EquipmentModelFitment>();
 
   const ensureModel = (brand: string, equipmentType: string, model: string, variant = "") => {
@@ -199,12 +202,14 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
       if (part.product) return;
       const key = `${normalize(fitment.brand)}::${normalize(part.partNumber)}`;
       const matches = commercePartsByIdentity.get(key) || [];
-      if (matches.length !== 1) return;
+      if (matches.length !== 1||matches[0].equipmentIntelligenceStatus==="conflict"||scopedModelKey!==undefined) return;
       fitment.parts[index] = { ...part, product: matches[0] };
     });
   });
 
+  const explicitPartClaims=new Map<string,Set<string>>();
   products.forEach((product) => {
+    if(product.equipmentIntelligenceStatus==="conflict")return;
     const brand = readFirst(product, BRAND_FIELDS);
     if (!brand) return;
 
@@ -215,7 +220,9 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
 
     if (partLike) {
       const compatibleModels = readList(product, COMPATIBLE_MODEL_FIELDS);
-      const explicitModel = readFirst(product, MODEL_FIELDS);
+      if(valuesFor(product,COMPATIBLE_MODEL_FIELDS).length&&!compatibleModels.length)return;
+      // A spare part’s own generic Model field is not compatibility evidence.
+      const explicitModel = readFirst(product, ["Equipment Model","Machine Model"]);
       const targetModels = compatibleModels.length ? compatibleModels : explicitModel ? [explicitModel] : [];
       if (!targetModels.length) return;
 
@@ -228,8 +235,16 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
         reference: readFirst(product, REFERENCE_FIELDS) || undefined,
       };
 
+      // An explicit compatibility record still cannot pick a sellable SKU
+      // if more than one catalogue product claims the same brand/OEM.
+      const oem=readFirst(product,PART_NUMBER_FIELDS);
+      const identity=oem?`${normalize(brand)}::${normalize(oem)}`:"";
+      if(identity&&(commercePartsByIdentity.get(identity)?.length||0)>1||scopedModelKey!==undefined&&(!identity||product.equipmentOemClaimCount!==1))part.product=undefined;
       targetModels.forEach((model) => {
         const fitment = ensureModel(brand, equipmentType, model, variant);
+        const claimKey=fitment.key+"::"+normalize(part.partNumber)+"::"+normalize(part.assembly);
+        const claims=explicitPartClaims.get(claimKey)||new Set<string>();
+        claims.add(product.id);explicitPartClaims.set(claimKey,claims);
         const existingIndex = fitment.parts.findIndex(
           (candidate) =>
             normalize(candidate.partNumber) === normalize(part.partNumber) &&
@@ -237,9 +252,12 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
         );
         if (existingIndex >= 0) {
           const existing = fitment.parts[existingIndex];
+          const sameCommerce=!existing.product||!part.product||existing.product.id===part.product.id;
           fitment.parts[existingIndex] = {
             ...existing,
             ...part,
+            ...(scopedModelKey!==undefined&&existing.source?{name:existing.name,assembly:existing.assembly,partNumber:existing.partNumber,parentPartNumber:existing.parentPartNumber,reference:existing.reference}:{}),
+            product:sameCommerce&&claims.size===1?part.product:undefined,
             source: existing.source || part.source,
           };
         } else {
@@ -257,7 +275,7 @@ export function buildPartsFitmentIndex(products: Product[], references: Referenc
     }
   });
 
-  const modelList = Array.from(models.values())
+  const modelList = Array.from(models.values()).filter(m=>scopedModelKey===undefined||m.key===scopedModelKey)
     .map((fitment) => ({
       ...fitment,
       machineProducts: [...fitment.machineProducts].sort((a, b) => a.name.localeCompare(b.name)),

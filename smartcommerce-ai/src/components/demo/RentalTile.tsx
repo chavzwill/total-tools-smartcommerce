@@ -1,4 +1,5 @@
 import { CalendarCheck, CheckCircle2, Scale, Truck } from "lucide-react";
+import { getCommerceDataMode } from "../../data/providerMode";
 import { money } from "../../lib/format";
 import { routeHref } from "../../lib/router";
 import type { RentalItem } from "../../types";
@@ -18,6 +19,7 @@ export default function RentalTile({
   onToggleCompare,
   primaryActionLabel,
 }: RentalTileProps) {
+  const connected = getCommerceDataMode() === "connected";
   const keyCapability =
     Object.entries(rental.specs || {}).find(([, value]) => value?.trim()) ||
     ["Capability", rental.description];
@@ -43,11 +45,11 @@ export default function RentalTile({
         </p>
 
         <div className="rental-card-next__availability">
-          <span><CheckCircle2 size={15} /> {rental.availability}</span>
-          {delivery ? <span><Truck size={14} /> {delivery}</span> : null}
+          <span><CheckCircle2 size={15} /> {connected?rental.availability:"Sample asset · availability not verified"}</span>
+          {connected && delivery ? <span><Truck size={14} /> {delivery}</span> : null}
         </div>
 
-        {hasPricing ? (
+        {connected && hasPricing ? (
           <div className="demo-rates rental-card-next__rates" aria-label={`Rental rates for ${rental.name}`}>
             <span>
               <em>Daily</em>

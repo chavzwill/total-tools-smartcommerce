@@ -7,6 +7,9 @@ export type Product = {
   department: string;
   price: number;
   currency?: string;
+  indexedCataloguePrice?:boolean;
+  equipmentKind?:"machine"|"part";
+  equipmentOemClaimCount?:number;
   stockStatus: string;
   badge: string;
   image: string;
@@ -16,6 +19,11 @@ export type Product = {
   purchasable?: boolean;
   purchaseBlockedReason?: string;
   rentable?: boolean;
+  repairable?: boolean;
+  /** Actual provider image; null means none (generic catalogue fallback is not equipment evidence). */
+  equipmentImage?: string|null;
+  equipmentDiagram?: import("./platform/contracts").EquipmentDiagramEvidence;
+  equipmentIntelligenceStatus?: "approved"|"conflict";
   description: string;
   specs: Record<string, string>;
 };
@@ -45,6 +53,9 @@ export type RentalAddOn = {
 
 export type RentalItem = {
   id: string;
+  productId?: string;
+  branchId?: string;
+  branchName?: string;
   name: string;
   category: string;
   dailyRate: number;
@@ -54,6 +65,7 @@ export type RentalItem = {
   availability: string;
   branchAvailability: string;
   image: string;
+  equipmentImage?:string|null;
   description: string;
   specs: Record<string, string>;
   addOns?: RentalAddOn[];

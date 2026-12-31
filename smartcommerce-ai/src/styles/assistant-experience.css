@@ -567,3 +567,33 @@
 @media (prefers-reduced-motion: reduce) {
   .sc-assistant-next__loading span { animation: none; opacity: .6; }
 }
+
+/* Task continuity: visible context, explicit restart, and recovery. */
+.sc-task-heading { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.sc-task-heading button, .sc-assistant-next__answer.is-error button { min-height: 44px; background: #fff; color: #075537; border: 1px solid #c7d8ca; border-radius: 8px; font-size: 14px; font-weight: 700; padding: 8px 14px; }
+.sc-task-context { display: grid; gap: 6px; color: #364b3d; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.sc-task-history { color: #364b3d; font-size: 14px; padding: 10px 0; }
+.sc-task-history summary { min-height: 44px; cursor: pointer; font-weight: 650; }
+
+/* Project workspace: brief stays available while provider-backed guidance changes. */
+.sc-project-workspace {background:#f8faf7;}
+.sc-project-workspace .sc-assistant-next__hero {background:#fff;border-bottom:1px solid #dce5dd;padding:30px 0!important;}
+.sc-project-workspace .sc-assistant-next__hero h1 {font-size:clamp(32px,4vw,54px);line-height:1.05;margin:8px 0;}
+.sc-project-workspace .sc-workspace-back {display:inline-flex;font-size:14px;color:#2d6040;text-decoration:underline;text-underline-offset:4px;min-height:36px;align-items:center;}
+.sc-project-workspace .sc-assistant-next__layout {grid-template-columns:minmax(280px, .8fr) minmax(0,1.7fr);gap:22px;padding-top:26px;}
+.sc-project-workspace .sc-assistant-next__guide {border-radius:12px;gap:14px;padding:18px;box-shadow:none;top:16px;}
+.sc-project-workspace .sc-assistant-next__composer {box-shadow:none;border:0;background:transparent;border-radius:0;padding:0;display:grid;gap:12px;}
+.sc-project-workspace .sc-task-heading {margin:0;}
+.sc-project-workspace .sc-task-heading label {font-size:17px;font-weight:760;color:#203e2d;margin:0;}
+.sc-project-workspace .sc-task-heading button {background:transparent;color:#2d6040;font-size:13px;border:1px solid #ced9ce;padding:8px 10px;min-height:44px;}
+.sc-project-workspace .sc-assistant-next__composer textarea {width:100%;min-height:148px;resize:vertical;border:1px solid #ccd9ce;background:#f8faf7;border-radius:8px;padding:12px;font:inherit;font-size:16px;line-height:1.5;color:#203e2d;}
+.sc-project-workspace .sc-workspace-submit {background:#f5c928;color:#1b301f;min-height:50px;justify-content:center;border:1px solid #f5c928;border-radius:8px;font-size:15px;font-weight:760;}
+.sc-project-workspace .sc-task-context {border-top:1px solid #e1e7e0;padding-top:12px;font-size:14px;white-space:pre-wrap;}
+.sc-project-workspace .sc-assistant-next__guide h2 {font-size:18px;margin:4px 0;}
+.sc-project-workspace .sc-assistant-next__prompts button {font-size:14px;min-height:48px;border-radius:8px;}
+.sc-project-workspace .sc-assistant-next__photo {font-size:14px;min-height:46px;border-radius:8px;}
+.sc-project-workspace .sc-assistant-next__answer {border-radius:12px;box-shadow:none;padding:clamp(20px,3vw,34px);}
+.sc-project-workspace .sc-assistant-next__answer h2 {font-size:clamp(21px,2.5vw,32px);line-height:1.3;letter-spacing:-.025em;}
+.sc-project-workspace .sc-assistant-next__answer p {font-size:16px;line-height:1.55;}
+.sc-project-workspace .sc-assistant-next__section-heading h2 {font-size:clamp(23px,2.8vw,35px);}
+@media(max-width:900px){.sc-project-workspace .sc-assistant-next__layout{grid-template-columns:1fr;}.sc-project-workspace .sc-assistant-next__guide{position:static;}.sc-project-workspace .sc-assistant-next__hero{padding:20px 0!important;}}

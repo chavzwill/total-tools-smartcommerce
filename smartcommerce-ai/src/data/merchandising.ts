@@ -1,3 +1,4 @@
+import { storefrontRouteEnabled, offersService } from "../lib/storefrontServices";
 import { company } from "../styles/theme";
 
 export type CommercePromotionType =
@@ -71,7 +72,7 @@ const isScheduled = (promotion: CommercePromotion, now = Date.now()) => {
 
 export const getVerifiedPromotions = () =>
   parsePromotions()
-    .filter((promotion) => promotion.verified && isScheduled(promotion))
+    .filter((promotion) => promotion.verified && isScheduled(promotion) && (promotion.type!=="rental"||offersService("rentals")) && storefrontRouteEnabled(promotion.primaryHref) && (!promotion.secondaryHref||storefrontRouteEnabled(promotion.secondaryHref)))
     .sort((a, b) => (b.priority || 0) - (a.priority || 0));
 
 export const commerceSignals: CommerceSignal[] = [
@@ -102,7 +103,7 @@ export const commerceSignals: CommerceSignal[] = [
   {
     id: "repairs",
     eyebrow: "Repairs",
-    headline: "Start a repair request with equipment details, issue information, and photos",
+    headline: "Start a repair request with equipment details and issue information",
     href: "/repairs",
     cta: "Start repair",
     routePrefix: "/repairs",
