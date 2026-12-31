@@ -9,7 +9,7 @@ async function moduleUrl(path,replacements=[]){
 }
 const regUrl=await moduleUrl("src/integrations/equipmentIntelligence.ts");
 const {parseEquipmentIntelligence,applyEquipmentIntelligence}=await import(regUrl);
-const {createTotalToolsPosReadAdapter}=await import(await moduleUrl("src/integrations/totalToolsPosReadAdapter.ts",[["./equipmentIntelligence.js",regUrl]]));
+const {createTotalToolsPosReadAdapter}=await import(await moduleUrl("src/integrations/totalToolsPosReadAdapter.ts",[["./equipmentIntelligence.js",regUrl],["./indexedProviderContracts.js",await moduleUrl("src/integrations/indexedProviderContracts.ts")]]));
 const {toCatalogueProduct,verifiedInventory}=await import(await moduleUrl("src/lib/catalogueProductProjection.ts"));
 const {collectCataloguePages}=await import(await moduleUrl("src/lib/cataloguePagination.ts"));
 const {buildPartsFitmentIndex,getAssemblies}=await import(await moduleUrl("src/lib/partsFitment.ts"));

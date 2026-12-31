@@ -1,6 +1,6 @@
 import { Scale, ArrowRight, X } from "lucide-react";
 import Container from "../components/shared/Container";
-import { getProducts } from "../data/products";
+import { useResolvedCatalogueProducts } from "../lib/useResolvedCatalogueProducts";
 import { getCommerceDataMode } from "../data/providerMode";
 import { money } from "../lib/format";
 import { routeHref } from "../lib/router";
@@ -12,7 +12,8 @@ type Props = {
 };
 
 export default function ComparePage({ compared, onCompare }: Props) {
-  const products = getProducts().filter((product) => compared.includes(product.id));
+  const resolved=useResolvedCatalogueProducts(compared);
+  const products=resolved.products;
   const connected = getCommerceDataMode() === "connected";
   const specKeys = Array.from(new Set(products.flatMap((product) => Object.keys(product.specs || {})))).slice(0, 10);
 
@@ -26,7 +27,9 @@ export default function ComparePage({ compared, onCompare }: Props) {
         </Container>
       </section>
       <Container size="wide" className="demo-page-content">
-        {!products.length ? (
+        {resolved.loading?<div role="status" className="demo-empty">Checking selected products…</div>:null}
+        {resolved.unresolved.length>0&&<div role="status" className="demo-empty"><p>Some selected products could not be confirmed.</p>{resolved.unresolved.map(id=><button key={id} onClick={()=>onCompare(id)}>Remove unavailable item {id}</button>)}</div>}
+        {!resolved.loading&&!products.length ? (
           <div className="demo-empty">
             <Scale size={38} />
             <h2>No products selected for comparison</h2>

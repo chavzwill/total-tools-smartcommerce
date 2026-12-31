@@ -100,6 +100,7 @@ export function toCatalogueProduct(
     department: categoryName,
     price: price?.amount || 0,
     currency: price?.currency,
+    indexedCataloguePrice:product.metadata?.indexedCataloguePrice===true,
     stockStatus: stockText(scoped, branchId, branchName),
     badge: product.rentable ? "Rental offered" : "Connected item",
     image: actualImage||fallbackImage,

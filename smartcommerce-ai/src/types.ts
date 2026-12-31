@@ -7,6 +7,7 @@ export type Product = {
   department: string;
   price: number;
   currency?: string;
+  indexedCataloguePrice?:boolean;
   stockStatus: string;
   badge: string;
   image: string;

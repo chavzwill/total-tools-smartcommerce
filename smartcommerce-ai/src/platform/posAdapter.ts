@@ -75,6 +75,11 @@ export type PosAdapterHealthStatus = {
 };
 
 export type ProductSearchQuery = {
+  discoveryMode?: "indexed-v1";
+  snapshotRevision?: string;
+  sort?: "best" | "name";
+  brand?: string;
+  rentable?: boolean;
   search?: string;
   categoryId?: PlatformEntityId;
   branchId?: PlatformEntityId;

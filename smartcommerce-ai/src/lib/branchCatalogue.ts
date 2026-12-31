@@ -44,7 +44,8 @@ async function resolveProviderBranch(branch: ShoppingBranch) {
   if (branch === "Online") return { branchId: undefined, branchName: undefined };
   const result = await api.get<Branch[]>("/platform/branches");
   if (!result.success) return undefined;
-  const selected = result.data.find((item) => item.active && item.name.trim().toLowerCase() === branch.toLowerCase());
+  const matches = result.data.filter((item) => item.active && item.name.trim().toLowerCase() === branch.toLowerCase());
+  const selected = matches.length===1?matches[0]:undefined;
   return selected ? { branchId: String(selected.id), branchName: selected.name } : undefined;
 }
 
@@ -97,4 +98,35 @@ export async function loadBranchCatalogue(branch: ShoppingBranch): Promise<Branc
       branchName,
     },
   };
+}
+export type IndexedBranchCatalogueRequest={
+  search?:string; categoryId?:string; brand?:string; rentable?:true; sort:"best"|"name"; cursor?:string; snapshotRevision?:string;
+};
+export type IndexedBranchCatalogueResult=
+  |{success:true;data:BranchCatalogueSnapshot&{providerCategories:ProductCategory[];snapshotRevision:string;nextCursor?:string;total?:number}}
+  |{success:false;message:string};
+
+/** Only fetch one provider-validated page. Do not scan or slice a legacy catalogue. */
+export async function loadIndexedBranchCatalogue(branch:ShoppingBranch,query:IndexedBranchCatalogueRequest):Promise<IndexedBranchCatalogueResult>{
+  const resolved=await resolveProviderBranch(branch);
+  if(branch!=="Online"&&!resolved)return {success:false,message:"The selected branch could not be verified."};
+  const branchId=resolved?.branchId,branchName=resolved?.branchName;
+  const params=new URLSearchParams({discoveryMode:"indexed-v1",pageSize:"24",sort:query.sort});
+  for(const [key,value] of Object.entries(query))if(value!==undefined)params.set(key,String(value));
+  if(branchId)params.set("branchId",branchId);
+  const [result,categoryResult]=await Promise.all([api.get<PlatformPage<CommerceProduct>>("/platform/products?"+params),api.get<PlatformPage<ProductCategory>>("/platform/categories")]);
+  if(!result.success)return {success:false,message:result.error.message||"Indexed catalogue unavailable."};
+  const page=result.data;
+  if(!page||page.discoveryMode!=="indexed-v1"||typeof page.snapshotRevision!=="string"||!page.snapshotRevision||!Array.isArray(page.items)||page.items.length>24||typeof page.hasNextPage!=="boolean"||query.snapshotRevision&&page.snapshotRevision!==query.snapshotRevision||page.hasNextPage&&(!page.nextCursor||page.nextCursor===query.cursor)||!page.hasNextPage&&page.nextCursor||new Set(page.items.map(p=>p.id)).size!==page.items.length||page.items.some(p=>p.active!==true))return {success:false,message:"The provider did not verify this catalogue page. Restart discovery."};
+  const providerCategories=categoryResult.success?categoryResult.data.items.filter(c=>c.active!==false):[];
+  const categoryMap=new Map(providerCategories.map(c=>[String(c.id),c]));
+  // Page size bounds the maximum concurrent branch-evidence work, including legacy providers
+  // that don't attach stock to every returned product. We don't claim missing evidence is stock.
+  const inventory=branchId?await mapWithConcurrency(page.items,INVENTORY_CONCURRENCY,async(product)=>{
+    const snapshot=availabilityFromPosCatalogueSnapshot(product,branchId);
+    if(snapshot)return snapshot;
+    const stock=await api.get<InventoryAvailability[]>(`/platform/inventory/availability?productId=${encodeURIComponent(String(product.id))}&branchId=${encodeURIComponent(branchId)}&quantity=1`);
+    return stock.success?stock.data.filter(item=>String(item.productId)===String(product.id)&&String(item.branchId)===branchId):undefined;
+  }):page.items.map(()=>undefined);
+  return {success:true,data:{products:page.items.map((p,i)=>toCatalogueProduct(p,categoryMap,inventory[i],branchId,branchName,fallbackImage)),categories:providerCategories.map(c=>toCatalogueCategory(c,fallbackImage)),providerCategories,snapshotRevision:page.snapshotRevision,nextCursor:page.hasNextPage?page.nextCursor:undefined,total:page.total,branchId,branchName}};
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { createApiClient } from "../apiClient";
 import Container from "../components/shared/Container";
 import { useVoiceWorkspace } from "../components/voice/VoiceExperience";
-import { getProductById } from "../data/products";
+import { useResolvedCatalogueProducts } from "../lib/useResolvedCatalogueProducts";
 import { getCommerceDataMode } from "../data/providerMode";
 import { equipmentHref,getEquipmentFamily,isEquipmentProduct } from "../lib/equipmentWorkspace";
 import { offersService } from "../lib/storefrontServices";
@@ -104,7 +104,8 @@ function providerPriceText(product: CommerceProduct | undefined, status: PriceLo
 }
 
 export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Props) {
-  const product = getProductById(id);
+  const resolved = useResolvedCatalogueProducts([id]);
+  const product = resolved.products.find(p=>p.id===id);
   const connected = getCommerceDataMode() === "connected";
   const [quantity, setQuantity] = useState(1);
   const [branch, setBranch] = useState<ShoppingBranch>(() => getShoppingBranch());
@@ -215,7 +216,7 @@ export default function ProductDetailPage({ id, wished, onWishlist, onAdd }: Pro
     },
   });
 
-  if (!product) return <div className="demo-empty"><h1>Product not found</h1><a href={routeHref("/products")}>Return to products</a></div>;
+  if (!product) return <div className="demo-empty"><h1>{resolved.loading?"Checking product…":"Product not available in the catalogue"}</h1><a href={routeHref("/products")}>Return to products</a></div>;
 
   // Do not render or enable purchase using the previous product/branch
   // during the render before the new asynchronous lookup starts.

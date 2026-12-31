@@ -53,7 +53,7 @@ export default function ProductTile({ product, wished, compared, onWishlist, onC
         {keySpec ? <p className="sc-product-card__spec"><strong>{keySpec[0]}:</strong> {keySpec[1]}</p> : null}
         {connected && product.rating > 0 && product.reviews > 0 ? <div className="demo-rating"><Star size={14} fill="currentColor" /> {product.rating} <span>({product.reviews})</span></div> : null}
         <div className="sc-product-card__commerce">
-          {connected ? <><strong className="demo-price">{formatConnectedPrice(product)}</strong><p className="demo-stock">{product.stockStatus || "Availability unavailable"}</p></> : <><strong className="demo-price">{product.price > 0 ? money(product.price) : "Price verified at checkout"}</strong><p className="sc-product-card__preview-note">Demo catalogue · purchasing is unavailable until live data is verified.</p></>}
+          {connected ? <><strong className="demo-price">{formatConnectedPrice(product)}</strong>{product.indexedCataloguePrice&&product.price>0&&<small>Catalogue price · verify in details</small>}<p className="demo-stock">{product.stockStatus || "Availability unavailable"}</p></> : <><strong className="demo-price">{product.price > 0 ? money(product.price) : "Price verified at checkout"}</strong><p className="sc-product-card__preview-note">Demo catalogue · purchasing is unavailable until live data is verified.</p></>}
         </div>
         <button className="demo-add-button" disabled={Boolean(purchaseBlockedReason)} onClick={() => { if (!purchaseBlockedReason) onAdd(product.id); }} type="button"><ShoppingCart size={17} /> {purchaseBlockedReason || "Add to Cart"}</button>
         <div className="demo-card-tools" aria-label={`More actions for ${product.name}`}>

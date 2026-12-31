@@ -34,6 +34,9 @@ export type PlatformApiResult<T> =
     };
 
 export type PlatformPage<T> = {
+  /** Provider-issued stable catalogue revision; required for indexed continuation. */
+  snapshotRevision?: string;
+  discoveryMode?: "indexed-v1";
   items: T[];
   total?: number;
   page?: number;

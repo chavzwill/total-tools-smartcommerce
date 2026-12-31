@@ -8,7 +8,7 @@ async function moduleUrl(path) {
     fileName: path,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText;
-  if(path.endsWith("totalToolsPosReadAdapter.ts"))javascript=javascript.replace('"./equipmentIntelligence.js"',JSON.stringify(await moduleUrl("../src/integrations/equipmentIntelligence.ts")));
+  if(path.endsWith("totalToolsPosReadAdapter.ts"))javascript=javascript.replace('"./equipmentIntelligence.js"',JSON.stringify(await moduleUrl("../src/integrations/equipmentIntelligence.ts"))).replace('"./indexedProviderContracts.js"',JSON.stringify(await moduleUrl("../src/integrations/indexedProviderContracts.ts")));
   return `data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`;
 }
 const loadModule=async path=>import(await moduleUrl(path));

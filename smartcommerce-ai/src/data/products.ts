@@ -30,6 +30,7 @@ import type {
 } from "../platform";
 import type { Category, Product } from "../types";
 import { toCatalogueProduct,toCatalogueCategory } from "../lib/catalogueProductProjection";
+import { indexedCatalogueEnabled } from "./providerMode";
 import { collectCataloguePages } from "../lib/cataloguePagination";
 import { availabilityFromPosCatalogueSnapshot } from "../lib/posBranchInventorySnapshot";
 
@@ -76,6 +77,7 @@ type ProductDataSnapshot = {
   categories: Category[];
   status?:"loading"|"ready"|"error";
   message?:string;
+  scope?:"featured"|"complete";
 };
 
 type ProductDataProviderOptions = ApiClientOptions & {
@@ -186,7 +188,7 @@ const createProductDataProvider = (options: ProductDataProviderOptions = {}) => 
 
         if (!context) return snapshot;
 
-        if (refreshOptions.synchronize) {
+        if (refreshOptions.synchronize && !indexedCatalogueEnabled()) {
           lastSyncResult = await createProductionSyncClient(options).syncProducts(
             context
           );
@@ -198,7 +200,7 @@ const createProductDataProvider = (options: ProductDataProviderOptions = {}) => 
         });
 
         const [productResult, categoryResult, branchResult] = await Promise.all([
-          collectCataloguePages<CommerceProduct>(page=>api.searchProducts({branchId,...page})),
+          indexedCatalogueEnabled()?api.searchProducts({branchId,discoveryMode:"indexed-v1",pageSize:48,sort:"best"}).then(result=>result.success&&result.data.discoveryMode==="indexed-v1"&&result.data.items.length<=48&&result.data.snapshotRevision?{ok:true as const,items:result.data.items}:{ok:false as const,message:"Featured catalogue not confirmed by provider."}):collectCataloguePages<CommerceProduct>(page=>api.searchProducts({branchId,...page})),
           api.listCategories(),
           branchId?api.listBranches():Promise.resolve(undefined),
         ]);
@@ -211,7 +213,7 @@ const createProductDataProvider = (options: ProductDataProviderOptions = {}) => 
           // Homepage discovery needs catalogue facts, not thousands of per-item
           // network stock calls. The branch page and product detail verify live stock.
           const nextProducts=productResult.items.filter(p=>p.active===true).map(p=>toCatalogueProduct(p,categoryMap,branchId?availabilityFromPosCatalogueSnapshot(p,branchId):undefined,branchId,branchName,generatorImage));
-          snapshot={products:nextProducts,categories:providerCategories.map(c=>toCatalogueCategory(c,generatorImage)),status:"ready"};
+          snapshot={products:nextProducts,categories:providerCategories.map(c=>toCatalogueCategory(c,generatorImage)),status:"ready",scope:indexedCatalogueEnabled()?"featured":"complete"};
         }
         notify();
         return snapshot;
@@ -321,7 +323,7 @@ export const categories: Category[] = productDataProvider.getSnapshot().categori
 export const departments = categories.map((category) => category.name);
 export const findProduct = (id: string) => products.find((product) => product.id === id);
 export const getProducts = () => productDataProvider.getSnapshot().products;
-export const getProductCatalogueStatus=()=>({status:productDataProvider.getSnapshot().status||"ready",message:productDataProvider.getSnapshot().message});
+export const getProductCatalogueStatus=()=>({status:productDataProvider.getSnapshot().status||"ready",message:productDataProvider.getSnapshot().message,scope:productDataProvider.getSnapshot().scope});
 export const getCategories = () => productDataProvider.getSnapshot().categories;
 export const getDepartments = () =>
   productDataProvider.getSnapshot().categories.map((category) => category.name);
